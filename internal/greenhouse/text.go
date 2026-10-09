@@ -28,9 +28,13 @@ func BodyText(fragment string) string {
 	if fragment == "" {
 		return ""
 	}
+	if !hasTag(fragment) {
+		// Plain text: its own line breaks are the layout.
+		return collapseLines(html.UnescapeString(fragment))
+	}
 	z := html.NewTokenizer(strings.NewReader(fragment))
 	var b strings.Builder
-	skip := 0
+	skip, pre := 0, 0
 	for {
 		tt := z.Next()
 		switch tt {
@@ -50,6 +54,16 @@ func BodyText(fragment string) string {
 				}
 				continue
 			}
+			if a == atom.Pre {
+				switch tt {
+				case html.StartTagToken:
+					pre++
+				case html.EndTagToken:
+					if pre > 0 {
+						pre--
+					}
+				}
+			}
 			switch {
 			case blockElements[a]:
 				b.WriteByte('\n')
@@ -58,6 +72,11 @@ func BodyText(fragment string) string {
 			}
 		case html.TextToken:
 			if skip > 0 {
+				continue
+			}
+			if pre > 0 {
+				// Preformatted: line breaks are content.
+				b.WriteString(strings.ReplaceAll(string(z.Text()), "\u00a0", " "))
 				continue
 			}
 			b.WriteString(collapseSpace(string(z.Text())))
@@ -89,6 +108,19 @@ func collapseSpace(s string) string {
 		return " " + b.String()
 	}
 	return b.String()
+}
+
+// hasTag reports whether s contains something the tokenizer would read as
+// a tag: '<' followed by a letter, '/', or '!'.
+func hasTag(s string) bool {
+	for i := strings.IndexByte(s, '<'); i >= 0 && i+1 < len(s); i = strings.IndexByte(s, '<') {
+		c := s[i+1]
+		if c == '/' || c == '!' || (c|0x20 >= 'a' && c|0x20 <= 'z') {
+			return true
+		}
+		s = s[i+1:]
+	}
+	return false
 }
 
 func isSpace(r rune) bool {
