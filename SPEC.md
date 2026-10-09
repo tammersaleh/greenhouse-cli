@@ -88,7 +88,7 @@ Two kinds of endpoint, both `GET` with the cookie:
 
 Redirects are never followed. A `302` whose `Location` path (parsed as a URL; trailing slash and `.json` stripped) is `/users/sign_in` is `not_authed` (exit 2) with the hint `greenhouse auth login --chrome`. `401` is also `not_authed`. `403` is `forbidden` (exit 1): the session is valid but the user lacks permission. `404` is the resource's `*_not_found` error.
 
-Retries with exponential backoff, `Retry-After` honored: `429`, `502`/`503`/`504`, and an HTML body that positively identifies a Cloudflare challenge ("Just a moment..."). Any other HTML from a JSON endpoint is `parse_error`. Exhausting the retry budget on `429` is `rate_limited` (exit 3).
+Retries with exponential backoff, `Retry-After` honored: `429`, `502`/`503`/`504`, and an HTML body that positively identifies a Cloudflare challenge ("Just a moment..."). Any other HTML from a JSON endpoint is `parse_error`. Exhausting the retry budget on `429` or on a Cloudflare challenge is `rate_limited` (exit 3); exhausting it on `502`/`503`/`504` is `http_error` (exit 1).
 
 ### Application resolution
 
@@ -123,7 +123,9 @@ One row `{"version": ...}` and a trailer.
 
 `auth login --chrome [--profile NAME]` reads `_session_id` from Chrome's cookie store for host `app6.greenhouse.io`, decrypting with the "Chrome Safe Storage" keychain password (one macOS prompt; `GREENHOUSE_CHROME_SAFE_STORAGE_PASSWORD` skips it). Without `--profile`, every profile holding a `_session_id` is validated over the network and the first that authenticates wins (the cookie has no stored expiry to rank by). `auth login --stdin` reads a raw `Cookie:` header value from stdin and keeps only `_session_id`. Either way login validates the session with `GET /dashboard`, reads the user id from the page's `data-key="Greenhouse.userId"` metadata, and stores `{host, cookies:{_session_id}, user_id, auth_method, saved_at}` in `credentials.json` (0600) under `os.UserConfigDir()/greenhouse-cli/`. `GREENHOUSE_COOKIE` (a raw `Cookie:` header value) overrides the file. On success login prints the `auth status` row with `"logged_in":true` as its first key.
 
-`auth status` validates the stored session over the network (there is no local expiry to report) and prints `{user_id, auth_method, saved_at, path, source}`. A dead session exits 2 with `not_authed`.
+`auth status` validates the stored session over the network (there is no local expiry to report) and prints `{user_id, auth_method, saved_at, path, source}`. `user_id` is a number and always comes from the network check. With `GREENHOUSE_COOKIE` the source is `env` and `path`/`saved_at` are omitted. A credentials file whose `host` differs from `--api-url` (case and trailing slash normalized) is `not_authed` before any request. A dead session exits 2 with `not_authed`.
+
+Error codes: `not_authed`, `missing_session_cookie` (stdin without `_session_id`, exit 2), `chrome_auth_failed` (exit 2; the hint names the keychain password when a profile held a cookie that did not decrypt, and sign-in when none did), `invalid_flags` (including `--profile` without `--chrome`).
 
 `auth logout` deletes the file and prints `{"logged_out":true,"path":...}`.
 
@@ -207,4 +209,6 @@ Source: resolver, then `GET .../redesign/stages`. One row per stage:
 - 2026-10-08 No resume URLs in output; `has_resume` only.
 - 2026-10-08 Tenant status ids are hard-coded in one named table for this tenant.
 - 2026-10-08 `review list --stage` keys on `reviewType`, not display names.
+- 2026-10-09 Retry exhaustion: only `429` and Cloudflare challenges are `rate_limited`; 5xx exhaustion is `http_error` exit 1.
+- 2026-10-09 `--trace` keeps the query string. Consequence: no endpoint may ever carry a name or email in a query parameter.
 - 2026-10-08 Deferred: `dashboard tasks|interviews`, `user me|list`, `application notes`, `job list` filters other than status.

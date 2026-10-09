@@ -194,6 +194,10 @@ The SSH remote key is fingerprint-gated, so a non-interactive `git push origin` 
 git fetch https://github.com/tammersaleh/greenhouse-cli.git main && git rebase FETCH_HEAD
 ```
 
+## Toolchain
+
+The shell's `go` is newer than `go.mod` (1.25) and `go get` silently bumps the `go` directive. Run Go through mise: `mise run ...` or `GOTOOLCHAIN=local mise exec -- go ...`. Check `go.mod` before committing.
+
 ## Sandbox
 
 GPG-signed commits and `mise run` commands require `dangerouslyDisableSandbox: true` (Go build cache and GPG keyring access).
