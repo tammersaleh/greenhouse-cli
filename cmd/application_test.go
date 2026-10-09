@@ -277,6 +277,41 @@ func TestApplicationResolverGatewayErrorIsHTTPError(t *testing.T) {
 	}
 }
 
+func TestApplicationResolverRateLimitIsFatal(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	f.handle("/applications/2007", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	})
+	rows, _, err := run(t, f, "", "application", "get", "2007")
+	wantExit(t, err, output.ExitRateLimit, "rate_limited")
+	if m := meta(t, rows); m["error"] != "rate_limited" {
+		t.Fatalf("meta: %v", m)
+	}
+	if f.count("/applications/2007") != 3 {
+		t.Fatalf("429 must use the retry budget, got %d requests", f.count("/applications/2007"))
+	}
+}
+
+func TestApplicationResolverForbiddenIsFatal(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", defaultAppFixtures())
+	f.handle("/applications/2008", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+	})
+	rows, _, err := run(t, f, "", "application", "get", "2008", "2001")
+	wantExit(t, err, output.ExitGeneral, "forbidden")
+	if m := meta(t, rows); m["error"] != "forbidden" || m["error_count"] != float64(1) {
+		t.Fatalf("meta: %v", m)
+	}
+	if f.count("/applications/2001") != 0 {
+		t.Fatal("a resolver 403 ends the run")
+	}
+}
+
 func TestApplicationScorecards(t *testing.T) {
 	path := isolate(t)
 	f := newFakeGreenhouse(t)

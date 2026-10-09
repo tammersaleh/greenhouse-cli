@@ -443,3 +443,25 @@ func TestIsSignInLocation(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryableStatus(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   bool
+	}{
+		{http.StatusTooManyRequests, true},
+		{http.StatusBadGateway, true},
+		{http.StatusServiceUnavailable, true},
+		{http.StatusGatewayTimeout, true},
+		{http.StatusOK, false},
+		{http.StatusFound, false},
+		{http.StatusForbidden, false},
+		{http.StatusNotFound, false},
+		{http.StatusInternalServerError, false},
+		{http.StatusNotImplemented, false},
+	} {
+		if got := RetryableStatus(tc.status); got != tc.want {
+			t.Errorf("RetryableStatus(%d) = %v, want %v", tc.status, got, tc.want)
+		}
+	}
+}
