@@ -60,7 +60,7 @@ greenhouse candidate list --job 4563558006 --stage "Offer" --all
 greenhouse candidate list --job 4563558006 --status rejected --cursor 2
 ```
 
-Greenhouse renders the candidate table 30 rows per page, so `--limit` is rejected. `--cursor N` is the page number, `--all` walks pages, and `has_more` comes from the page's pagination links. `--stage` is the stage display name exactly as Greenhouse shows it. Rows carry `person_id`, `application_id`, `name`, `company`, `stage`, `status_text`, and `interview_kit_pending`.
+Greenhouse renders the candidate table 30 rows per page, so `--limit` is rejected. `--cursor N` is the page number, `--all` walks pages, and `has_more` comes from the page's pagination links. `--stage` is the stage display name exactly as Greenhouse shows it. Rows carry `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, `status_text`, and `interview_kit_pending`. For rejected and hired candidates `status_text` is the status and date ("Rejected Sep 30, 2026") and `stage` is the stage they left from.
 
 ### Review queue
 
@@ -69,7 +69,7 @@ greenhouse review list --job 4563558006
 greenhouse review list --job 4563558006 --stage hiring_manager_review
 ```
 
-One row per application waiting in the job's review queues (`application_review`, `hiring_manager_review`, both by default), with `position` and `total`. An entry Greenhouse serves with only a URL yields `application_id` and `position`; `application get` fills in the rest.
+One row per application waiting in the job's review queues (`application_review`, `hiring_manager_review`, both by default): `application_id`, `person_id`, `position`, `total`. The queue carries nothing else; `application get` fills in the rest.
 
 ### Coming next
 

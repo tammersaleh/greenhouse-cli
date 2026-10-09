@@ -64,7 +64,7 @@ A trailer carrying `error` means the walk stopped early; `next_cursor` on it is 
 
 ### Parse errors
 
-An HTML page that lacks the expected markup (no candidate table, no `data-react-class` for the component asked for) is `parse_error` (exit 1), never an empty result. A legitimately empty table (present, zero rows) is an empty result. Fixtures cover both.
+An HTML page that lacks the expected markup (no candidate list header `tr.table-header`, no `data-react-class` for the component asked for) is `parse_error` (exit 1), never an empty result. A legitimately empty list (header present, zero `table.person`) is an empty result. Markup that is present but inconsistent (row, cell, and `table.person` counts that disagree; a `table.person` whose ids disagree with its link) is `parse_error`. Fixtures cover each case.
 
 ## Global flags
 
@@ -151,9 +151,11 @@ Source: `GET /sdash/<job>/pipeline_tasks`. One row per job, flattened:
 
 ### `candidate list --job <id> [--stage NAME] [--status active|rejected|hired] [--cursor N] [--all]`
 
-Source: `GET /plans/<job>/candidates?hiring_plan_id=<job>&stage_status_id=<status>&type=all[&in_stages=<stage>]&sort=last_activity+desc[&page=N]`, an HTML table. Default `--status active`. `--stage` is the stage display name as Greenhouse shows it (the server filter is by name). Rows:
+Source: `GET /plans/<job>/candidates?hiring_plan_id=<job>&stage_status_id=<status>&type=all[&in_stages=<stage>]&sort=last_activity+desc[&page=N]`, server-rendered HTML: one header table (`tr.table-header`) then one `table.person` per candidate. Default `--status active`. `--stage` is the stage display name as Greenhouse shows it (the server filter is by name). Rows:
 
-`job_id`, `person_id`, `application_id`, `name`, `company` (`p.title`, verify live: may be current title), `stage`, `status_text` (the text after the separator in `div.status`), `interview_kit_pending` (verify live: presence of `a.submit-feedback-link`).
+`job_id`, `person_id`, `application_id`, `interview_stage_id` (`table.person[current-interview-stage-id]`, omitted when absent), `name`, `company` (`p.title`, verify live: may be current title), `stage`, `status_text`, `interview_kit_pending` (presence of `a.submit-feedback-link`; live this link is on every row, so the field is always true and is slated for removal in the next breaking release).
+
+`div.status` has two shapes. Active rows: `<Stage> · <status text>`. Rejected and hired rows lead with a `span.status-*` and read `<status text> · <Stage>`, e.g. `status_text` "Rejected Sep 30, 2026", `stage` "Hiring Manager Review". `status_text` is verbatim; no date is parsed out. The page is recognized by the header table: header and zero `table.person` is an empty result, no header is `parse_error`. A `table.person` whose `person`/`application` attributes disagree with its link ids is `parse_error`.
 
 `--limit` is rejected with `invalid_flags`. Parsing rules in "Parse errors".
 
@@ -161,9 +163,9 @@ Source: `GET /plans/<job>/candidates?hiring_plan_id=<job>&stage_status_id=<statu
 
 Sources: `GET /sdash/<job>/pipeline_tasks` to map `--stage` to a `reviewPath` via `reviewableStages[].reviewType` (never by display name), then the `ApplicationReview.Wrapper` props on `GET /applications/review/app_review?hiring_plan_id=<job>&interview_stage_id=<id>`. Default: both reviewable stages, one trailer. Rows:
 
-`job_id`, `review_type`, `application_id`, `person_id` (verify live), `name` (verify live), `applied_at` (verify live), `source` (verify live), `position` (1-based order in the queue), `total` (`totalApplicationsWithFilter`).
+`job_id`, `review_type`, `application_id` (`applications[].id`), `person_id` (`applications[].person_id`), `position` (1-based order in the queue), `total` (`len(applications)`).
 
-Row fields beyond `application_id` are read from `applications[]` in the props; if an entry carries only `url`, the row holds `application_id` and `position`, and the caller uses `application get` for the rest.
+`applications[]` entries are exactly `{id, person_id, url}`; there is no name, date, or source in the props, so the caller uses `application get` for those. `totalApplicationsWithFilter` and `totalApplicationsWithoutFilter` are JSON strings and read `"0"` with five entries queued; the CLI ignores them. A props object without `applications` is `parse_error`; `[]` is an empty queue.
 
 ### `application get <app>...`
 
@@ -210,5 +212,9 @@ Source: resolver, then `GET .../redesign/stages`. One row per stage:
 - 2026-10-08 Tenant status ids are hard-coded in one named table for this tenant.
 - 2026-10-08 `review list --stage` keys on `reviewType`, not display names.
 - 2026-10-09 Retry exhaustion: only `429` and Cloudflare challenges are `rate_limited`; 5xx exhaustion is `http_error` exit 1.
+- 2026-10-09 `review list` ignores `appReviewPermitted`; a 403 on a queue page is fatal `forbidden` after any earlier queue's rows were printed. The flag's semantics are unverified.
+- 2026-10-09 Fatal pre-flight errors (`invalid_flags`, and `invalid_job_id` on list commands) emit no stdout trailer, matching the siblings: nothing was fetched, so nothing is incomplete.
+- 2026-10-09 `review list --stage` is validated by hand because Kong cannot express an optional enum.
+- 2026-10-09 `review list` `total` is `len(applications)`; the props' totals are strings and wrong live.
 - 2026-10-09 `--trace` keeps the query string. Consequence: no endpoint may ever carry a name or email in a query parameter.
 - 2026-10-08 Deferred: `dashboard tasks|interviews`, `user me|list`, `application notes`, `job list` filters other than status.
