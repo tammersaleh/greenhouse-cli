@@ -78,6 +78,7 @@ func TestCandidateListQuery(t *testing.T) {
 		{"hired", []string{"--status", "hired"}, "hiring_plan_id=4563558006&sort=last_activity+desc&stage_status_id=4000003006&type=all"},
 		{"stage", []string{"--stage", "Hiring Manager Review"}, "hiring_plan_id=4563558006&in_stages=Hiring+Manager+Review&sort=last_activity+desc&stage_status_id=4000005006&type=all"},
 		{"cursor", []string{"--cursor", "2"}, "hiring_plan_id=4563558006&page=2&sort=last_activity+desc&stage_status_id=4000005006&type=all"},
+		{"combined", []string{"--stage", "Offer", "--status", "hired", "--cursor", "2"}, "hiring_plan_id=4563558006&in_stages=Offer&page=2&sort=last_activity+desc&stage_status_id=4000003006&type=all"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := isolate(t)
@@ -124,9 +125,6 @@ func TestCandidateListRows(t *testing.T) {
 		if fmt.Sprint(rows[i]) != fmt.Sprint(w) {
 			t.Errorf("row %d:\n got %v\nwant %v", i, rows[i], w)
 		}
-	}
-	if _, ok := rows[0]["job"]; ok {
-		t.Fatal("job is omitted when the table has no p.job")
 	}
 }
 
@@ -260,10 +258,60 @@ func TestCandidateListJobNotFound(t *testing.T) {
 	path := isolate(t)
 	f := newFakeGreenhouse(t)
 	loggedIn(t, f, path, "live-session")
-	_, errOut, err := run(t, f, "", "candidate", "list", "--job", "1")
+	rows, errOut, err := run(t, f, "", "candidate", "list", "--job", "1")
 	oErr := wantExit(t, err, output.ExitGeneral, "job_not_found")
 	if oErr.Input != "1" || errOut != "" {
 		t.Fatalf("err %+v stderr %q", oErr, errOut)
+	}
+	if m := meta(t, rows); m["error"] != "job_not_found" {
+		t.Fatalf("meta: %v", m)
+	}
+}
+
+func TestCandidateListForbidden(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	f.handle("/plans/4563558006/candidates", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	rows, _, err := run(t, f, "", "candidate", "list", "--job", "4563558006")
+	wantExit(t, err, output.ExitGeneral, "forbidden")
+	if m := meta(t, rows); m["error"] != "forbidden" {
+		t.Fatalf("meta: %v", m)
+	}
+}
+
+func TestCandidateListErrorMidWalk(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	// Page 2 has lost its row class: the cells are there, the rows are not.
+	broken := strings.ReplaceAll(candidatesHTML(threeCandidates[1:2], 1, 2), `class="basic-info clickable candidate"`, `class="basic-info clickable"`)
+	serveCandidatePages(f, "4563558006", candidatesHTML(threeCandidates[:1], 1, 2), broken)
+	rows, _, err := run(t, f, "", "candidate", "list", "--job", "4563558006", "--all")
+	wantExit(t, err, output.ExitGeneral, "parse_error")
+	if len(rows) != 2 || rows[0]["application_id"] != float64(2001) {
+		t.Fatalf("page 1 rows must precede the trailer: %v", rows)
+	}
+	if m := meta(t, rows); m["error"] != "parse_error" || m["next_cursor"] != "2" || m["has_more"] != true {
+		t.Fatalf("meta: %v", m)
+	}
+}
+
+func TestCandidateListFullPageNoLinks(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	var many []string
+	for i := 0; i < 30; i++ {
+		many = append(many, candidateRow(1000+i, 2000+i, "Alice Adams", "Example Corp", "Offer · Pending", false))
+	}
+	serveCandidatePages(f, "4563558006", candidatesHTML(many))
+	rows, _, err := run(t, f, "", "candidate", "list", "--job", "4563558006", "--all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 31 || meta(t, rows)["has_more"] != false {
+		t.Fatalf("a full page without links is the last page: %d rows, %v", len(rows), meta(t, rows))
 	}
 }
 

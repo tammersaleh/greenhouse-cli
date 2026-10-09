@@ -57,6 +57,7 @@ func TestParseCandidateTableErrors(t *testing.T) {
 	for _, tt := range []struct{ name, file string }{
 		{"no candidate table", "candidates_missing.html"},
 		{"row without numeric ids", "candidates_bad_row.html"},
+		{"person cells without the candidate row class", "candidates_rowless.html"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := ParseCandidateTable(fixture(t, tt.file))

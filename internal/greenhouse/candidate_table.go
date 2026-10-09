@@ -2,6 +2,7 @@ package greenhouse
 
 import (
 	"bytes"
+	"fmt"
 	"net/url"
 	"sort"
 	"strconv"
@@ -47,8 +48,11 @@ const stageSeparator = "·"
 // ParseCandidateTable parses /plans/<job>/candidates and /people pages.
 // The table is recognized by a cell carrying class person-info-column
 // (header or body); a page without one is a ParseError, a table with no
-// candidate rows is an empty result. A candidate row whose person link
-// lacks numeric person and application ids is a ParseError.
+// candidate rows is an empty result. Every td.person-info-column must sit
+// in a tr.candidate row and every candidate row must carry one, so a
+// renamed row class is a ParseError rather than an empty result. A
+// candidate row whose person link lacks numeric person and application ids
+// is a ParseError.
 func ParseCandidateTable(body []byte) (*CandidateTable, error) {
 	doc, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
@@ -65,7 +69,12 @@ func ParseCandidateTable(body []byte) (*CandidateTable, error) {
 		return nil, &ParseError{What: "no candidate table (no person-info-column cell) in page"}
 	}
 	out := &CandidateTable{Rows: []Candidate{}}
-	for _, tr := range findAll(table, func(n *html.Node) bool { return n.DataAtom == atom.Tr && hasClassAttr("candidate")(n) }) {
+	rows := findAll(table, func(n *html.Node) bool { return n.DataAtom == atom.Tr && hasClassAttr("candidate")(n) })
+	cells := findAll(table, func(n *html.Node) bool { return n.DataAtom == atom.Td && hasClassAttr("person-info-column")(n) })
+	if len(cells) != len(rows) {
+		return nil, &ParseError{What: fmt.Sprintf("candidate table has %d person cells but %d candidate rows", len(cells), len(rows))}
+	}
+	for _, tr := range rows {
 		c, err := parseCandidateRow(tr)
 		if err != nil {
 			return nil, err

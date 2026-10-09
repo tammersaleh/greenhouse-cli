@@ -177,6 +177,20 @@ func TestReviewListParseError(t *testing.T) {
 	}
 }
 
+func TestReviewListPropsWithoutApplications(t *testing.T) {
+	for _, props := range []string{`{}`, `{"applications":[]}`, `{"totalApplicationsWithFilter":0}`} {
+		path := isolate(t)
+		f := newFakeGreenhouse(t)
+		loggedIn(t, f, path, "live-session")
+		serveReview(f, reviewTasksJSON, map[string]string{"7423550006": props, "7423551006": props})
+		rows, _, err := run(t, f, "", "review", "list", "--job", "4563558006")
+		wantExit(t, err, output.ExitGeneral, "parse_error")
+		if m := meta(t, rows); m["error"] != "parse_error" {
+			t.Fatalf("%s: a queue page missing its fields is never an empty queue: %v", props, m)
+		}
+	}
+}
+
 func TestReviewListNotAuthed(t *testing.T) {
 	path := isolate(t)
 	f := newFakeGreenhouse(t)

@@ -2,6 +2,7 @@ package greenhouse
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
@@ -147,6 +148,73 @@ func TestEndpoints(t *testing.T) {
 	}
 	if got := PipelineTasksPath(42); got != "/sdash/42/pipeline_tasks" {
 		t.Fatal(got)
+	}
+}
+
+func TestCandidateAndReviewEndpoints(t *testing.T) {
+	for _, tt := range []struct{ got, want string }{
+		{CandidateListPath(4563558006, StageStatusActive, "", 1), "/plans/4563558006/candidates?hiring_plan_id=4563558006&sort=last_activity+desc&stage_status_id=4000005006&type=all"},
+		{CandidateListPath(4563558006, StageStatusRejected, "Hiring Manager Review", 3), "/plans/4563558006/candidates?hiring_plan_id=4563558006&in_stages=Hiring+Manager+Review&page=3&sort=last_activity+desc&stage_status_id=4000000006&type=all"},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("got  %s\nwant %s", tt.got, tt.want)
+		}
+	}
+	for _, tt := range []struct {
+		in, want string
+		wantErr  bool
+	}{
+		{"/applications/review/app_review?hiring_plan_id=1&interview_stage_id=2", "/applications/review/app_review?hiring_plan_id=1&interview_stage_id=2", false},
+		{"https://example.test/applications/review/app_review?a=1", "/applications/review/app_review?a=1", false},
+		{"/applications/review/app_review", "/applications/review/app_review", false},
+		{"", "", true},
+		{"?only=query", "", true},
+	} {
+		got, err := ReviewQueuePath(tt.in)
+		if (err != nil) != tt.wantErr || got != tt.want {
+			t.Errorf("ReviewQueuePath(%q) = %q, %v; want %q, err=%v", tt.in, got, err, tt.want, tt.wantErr)
+		}
+	}
+}
+
+func TestNewReviewRows(t *testing.T) {
+	var props ReviewWrapperProps
+	if err := json.Unmarshal([]byte(`{"applications":[
+	 {"url":"/applications/review/app_review/2001/","person_id":"1001","candidate_name":"Alice Adams","applied_at":"2026-09-14","source":{"name":"Referral"}},
+	 {"url":"/applications/review/app_review/2002?x=1","person_id":1002.0,"full_name":"Bob Brown","source":{"display":"LinkedIn","name":"ignored"}},
+	 {"id":2003,"source":42},
+	 {"url":"/applications/review/app_review/not-a-number","id":"2004"}],
+	 "totalApplicationsWithFilter":9}`), &props); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := NewReviewRows(7, "application_review", &props)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ReviewRow{
+		{JobID: 7, ReviewType: "application_review", ApplicationID: 2001, PersonID: ptr(1001), Name: "Alice Adams", AppliedAt: "2026-09-14", Source: "Referral", Position: 1, Total: 9},
+		{JobID: 7, ReviewType: "application_review", ApplicationID: 2002, PersonID: ptr(1002), Name: "Bob Brown", Source: "LinkedIn", Position: 2, Total: 9},
+		{JobID: 7, ReviewType: "application_review", ApplicationID: 2003, Position: 3, Total: 9},
+		{JobID: 7, ReviewType: "application_review", ApplicationID: 2004, Position: 4, Total: 9},
+	}
+	if string(mustJSON(rows)) != string(mustJSON(want)) {
+		t.Fatalf("rows:\n got %s\nwant %s", mustJSON(rows), mustJSON(want))
+	}
+
+	var pe *ParseError
+	for _, in := range []string{
+		`{"totalApplicationsWithFilter":1}`,
+		`{"applications":[]}`,
+		`{"applications":[{"url":"/applications/review/app_review/x"}],"totalApplicationsWithFilter":1}`,
+		`{"applications":[{"name":"Carol Chen"}],"totalApplicationsWithFilter":1}`,
+	} {
+		var p ReviewWrapperProps
+		if err := json.Unmarshal([]byte(in), &p); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := NewReviewRows(7, "application_review", &p); !errors.As(err, &pe) {
+			t.Errorf("%s: want ParseError, got %v", in, err)
+		}
 	}
 }
 

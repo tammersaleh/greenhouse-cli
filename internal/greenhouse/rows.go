@@ -1,7 +1,6 @@
 package greenhouse
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -164,7 +163,6 @@ type CandidateRow struct {
 	Company             string `json:"company"`
 	Stage               string `json:"stage"`
 	StatusText          string `json:"status_text"`
-	Job                 string `json:"job,omitempty"`
 	InterviewKitPending bool   `json:"interview_kit_pending"`
 }
 
@@ -174,7 +172,7 @@ func NewCandidateRows(jobID int64, cs []Candidate) []CandidateRow {
 	for _, c := range cs {
 		rows = append(rows, CandidateRow{
 			JobID: jobID, PersonID: c.PersonID, ApplicationID: c.ApplicationID, Name: c.Name,
-			Company: c.Company, Stage: c.Stage, StatusText: c.StatusText, Job: c.Job,
+			Company: c.Company, Stage: c.Stage, StatusText: c.StatusText,
 			InterviewKitPending: c.InterviewKitPending,
 		})
 	}
@@ -195,21 +193,28 @@ type ReviewRow struct {
 	Total         int    `json:"total"`
 }
 
-// NewReviewRows maps the Wrapper props to rows. application_id is the last
-// path segment of each entry's url (falling back to a numeric id field);
-// an entry with neither is a ParseError. Optional fields are read by name:
-// person_id; name, candidate_name, or full_name; applied_date or
+// NewReviewRows maps the Wrapper props to rows. Props without applications
+// or totalApplicationsWithFilter are a ParseError. application_id is the
+// last path segment of each entry's url (falling back to a numeric id
+// field); an entry with neither is a ParseError. Optional fields are read
+// by name: person_id; name, candidate_name, or full_name; applied_date or
 // applied_at; source as a string or an object's display or name.
 func NewReviewRows(jobID int64, reviewType string, props *ReviewWrapperProps) ([]ReviewRow, error) {
-	rows := make([]ReviewRow, 0, len(props.Applications))
-	for i, app := range props.Applications {
+	if props.Applications == nil {
+		return nil, &ParseError{What: ReviewWrapperClass + " props lack applications"}
+	}
+	if props.TotalApplicationsWithFilter == nil {
+		return nil, &ParseError{What: ReviewWrapperClass + " props lack totalApplicationsWithFilter"}
+	}
+	rows := make([]ReviewRow, 0, len(*props.Applications))
+	for i, app := range *props.Applications {
 		appID, ok := applicationIDOf(app)
 		if !ok {
 			return nil, &ParseError{What: fmt.Sprintf("%s applications[%d] has no url with a numeric application id", ReviewWrapperClass, i)}
 		}
 		row := ReviewRow{
 			JobID: jobID, ReviewType: reviewType, ApplicationID: appID,
-			Position: i + 1, Total: props.TotalApplicationsWithFilter,
+			Position: i + 1, Total: *props.TotalApplicationsWithFilter,
 		}
 		if v, ok := numberOf(app["person_id"]); ok {
 			row.PersonID = &v
@@ -239,13 +244,12 @@ func applicationIDOf(app map[string]any) (int64, bool) {
 	return numberOf(app["id"])
 }
 
+// numberOf reads an id that json decoded into any: a float64 or a numeric
+// string.
 func numberOf(v any) (int64, bool) {
 	switch n := v.(type) {
 	case float64:
 		return int64(n), true
-	case json.Number:
-		i, err := n.Int64()
-		return i, err == nil
 	case string:
 		i, err := strconv.ParseInt(n, 10, 64)
 		return i, err == nil
