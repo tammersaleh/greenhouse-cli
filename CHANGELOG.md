@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0](https://github.com/tammersaleh/greenhouse-cli/compare/v0.4.0...v1.0.0) (2026-10-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* candidate list rows no longer carry interview_kit_pending.
+
+### Bug Fixes
+
+* drop interview_kit_pending from candidate list rows ([b8c8b6d](https://github.com/tammersaleh/greenhouse-cli/commit/b8c8b6df70cb5b0419d9b309b1f007e5f5244b8d))
+* parse the live candidate list and review props shapes ([dcfaf54](https://github.com/tammersaleh/greenhouse-cli/commit/dcfaf542d3a50db074c935b72fb79fc08aabd575))
+
 ## [0.4.0](https://github.com/tammersaleh/greenhouse-cli/compare/v0.3.0...v0.4.0) (2026-10-09)
 
 
