@@ -1,0 +1,152 @@
+package greenhouse
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestNewStageRowsInterviewStageID(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want *int64
+	}{
+		{"reviewable stage", "/applications/review/app_review?hiring_plan_id=1&interview_stage_id=7423550006", ptr(7423550006)},
+		{"no path", "", nil},
+		{"path without parameter", "/applications/review/app_review?hiring_plan_id=1", nil},
+		{"non-numeric parameter", "/x?interview_stage_id=abc", nil},
+		{"unparsable path", "::bad", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rows := NewStageRows("1", 1, []Stage{{Name: "S", AppReviewPath: tt.path}})
+			got := rows[0].InterviewStageID
+			switch {
+			case tt.want == nil && got != nil:
+				t.Fatalf("got %d want nil", *got)
+			case tt.want != nil && (got == nil || *got != *tt.want):
+				t.Fatalf("got %v want %d", got, *tt.want)
+			}
+		})
+	}
+}
+
+func TestNewStageRowsOrder(t *testing.T) {
+	rows := NewStageRows("9", 9, []Stage{{Name: "A", Count: 2, IsAppReviewable: true, AppReviewPermitted: true}, {Name: "B", Count: 0}})
+	if len(rows) != 2 || rows[0].Order != 1 || rows[1].Order != 2 {
+		t.Fatalf("orders: %+v", rows)
+	}
+	if rows[0].Input != "9" || rows[0].JobID != 9 || rows[0].Stage != "A" || rows[0].Count != 2 || !rows[0].Reviewable || !rows[0].ReviewPermitted {
+		t.Fatalf("row 0: %+v", rows[0])
+	}
+	b, _ := json.Marshal(rows[1])
+	if string(b) != `{"input":"9","job_id":9,"stage":"B","order":2,"count":0,"reviewable":false,"review_permitted":false}` {
+		t.Fatalf("row 1 json: %s", b)
+	}
+}
+
+func TestNewJobRowEmptyTags(t *testing.T) {
+	b, _ := json.Marshal(NewJobRow(Job{ID: 1, Name: "Example Engineer"}))
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m["job_tags"].([]any); !ok {
+		t.Fatalf("job_tags not an array: %v", m["job_tags"])
+	}
+	if _, ok := m["role_tags"].([]any); !ok {
+		t.Fatalf("role_tags not an array: %v", m["role_tags"])
+	}
+	if m["department"] != "" {
+		t.Fatalf("department: %v", m["department"])
+	}
+}
+
+func TestNewTasksRow(t *testing.T) {
+	var resp PipelineTasksResponse
+	err := json.Unmarshal([]byte(`{
+	  "alerts":{"alerts":[],"totalCount":0,"viewAllPath":"/x"},
+	  "reviewableStages":{"stages":[
+	    {"count":5,"priority":1,"reviewType":"application_review","reviewPath":"/r1","appReviewPermitted":true},
+	    {"count":2,"priority":2,"reviewType":"hiring_manager_review","reviewPath":"/r2","appReviewPermitted":true},
+	    {"count":9,"priority":3,"reviewType":"unknown_future_type","reviewPath":"/r3","appReviewPermitted":false}]},
+	  "needsDecision":{"allDecisionCount":3,"allDecisionPath":"/d","myDecisionCount":1,"myDecisionPath":"/d?me"},
+	  "formsToSend":{"forms":[{"name":"Example Form","id":7,"stage_name":"Offer","count":2}],"count":2},
+	  "needsInterview":{"allInterviewCount":4,"allInterviewPath":"/i","myInterviewCount":2,"myInterviewPath":"/i?me"},
+	  "interviewsToday":{"count":1,"interviews":[],"viewAllPath":"/t"},
+	  "scorecards":{"count":6,"scorecards":[],"allScorecardsPath":"/s"},
+	  "takeHomeTestsToBeSent":{"label":"x","count":1,"viewAllPath":"/a"},
+	  "takeHomeTestsToBeGraded":{"label":"y","count":0,"viewAllPath":"/b"},
+	  "offers":{"count":1,"something":"unverified"}
+	}`), &resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := NewTasksRow("4", 4, &resp)
+	want := TasksRow{
+		Input: "4", JobID: 4, ApplicationReviewCount: 5, HiringManagerReviewCount: 2,
+		NeedsDecisionAll: 3, NeedsDecisionMine: 1, NeedsInterviewAll: 4, NeedsInterviewMine: 2,
+		InterviewsToday: 1, ScorecardsDue: 6, FormsToSend: 2,
+		Forms:          []FormRow{{Name: "Example Form", Stage: "Offer", Count: 2}},
+		TakeHomeToSend: 1, TakeHomeToGrade: 0,
+	}
+	gotJSON, _ := json.Marshal(row)
+	var got map[string]any
+	if err := json.Unmarshal(gotJSON, &got); err != nil {
+		t.Fatal(err)
+	}
+	wantJSON, _ := json.Marshal(want)
+	var wantM map[string]any
+	_ = json.Unmarshal(wantJSON, &wantM)
+	for k, v := range wantM {
+		if k == "offers" || k == "alerts" {
+			continue
+		}
+		if string(mustJSON(got[k])) != string(mustJSON(v)) {
+			t.Errorf("%s: got %s want %s", k, mustJSON(got[k]), mustJSON(v))
+		}
+	}
+	if got["offers"].(map[string]any)["something"] != "unverified" {
+		t.Errorf("offers not passed through raw: %v", got["offers"])
+	}
+	if got["alerts"].(map[string]any)["totalCount"] != float64(0) {
+		t.Errorf("alerts not passed through raw: %v", got["alerts"])
+	}
+}
+
+func TestNewTasksRowEmptyResponse(t *testing.T) {
+	b, err := json.Marshal(NewTasksRow("1", 1, &PipelineTasksResponse{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	if m["offers"] != nil || m["alerts"] != nil {
+		t.Fatalf("missing raw fields should be null: %s", b)
+	}
+	if _, ok := m["forms"].([]any); !ok {
+		t.Fatalf("forms should be an empty array: %s", b)
+	}
+}
+
+func TestEndpoints(t *testing.T) {
+	if got := JobListPath("open", 1); got != "/alljobs/list?showing=open" {
+		t.Fatal(got)
+	}
+	if got := JobListPath("closed", 3); got != "/alljobs/list?page=3&showing=closed" {
+		t.Fatal(got)
+	}
+	if got := StagesForPipelinePath(42); got != "/sdash/42/stages_for_pipeline" {
+		t.Fatal(got)
+	}
+	if got := PipelineTasksPath(42); got != "/sdash/42/pipeline_tasks" {
+		t.Fatal(got)
+	}
+}
+
+func ptr(v int64) *int64 { return &v }
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
