@@ -19,7 +19,7 @@ func TestNewStageRowsInterviewStageID(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rows := NewStageRows("1", 1, []Stage{{Name: "S", AppReviewPath: tt.path}})
+			rows := NewStageRows("1", 1, []Stage{{Name: "S", IsAppReviewable: true, AppReviewPath: tt.path}})
 			got := rows[0].InterviewStageID
 			switch {
 			case tt.want == nil && got != nil:
@@ -28,6 +28,13 @@ func TestNewStageRowsInterviewStageID(t *testing.T) {
 				t.Fatalf("got %v want %d", got, *tt.want)
 			}
 		})
+	}
+}
+
+func TestNewStageRowsNonReviewableIgnoresPath(t *testing.T) {
+	rows := NewStageRows("1", 1, []Stage{{Name: "S", IsAppReviewable: false, AppReviewPath: "/x?interview_stage_id=5"}})
+	if rows[0].InterviewStageID != nil {
+		t.Fatalf("non-reviewable stage must not carry interview_stage_id: %d", *rows[0].InterviewStageID)
 	}
 }
 
@@ -88,7 +95,7 @@ func TestNewTasksRow(t *testing.T) {
 		NeedsDecisionAll: 3, NeedsDecisionMine: 1, NeedsInterviewAll: 4, NeedsInterviewMine: 2,
 		InterviewsToday: 1, ScorecardsDue: 6, FormsToSend: 2,
 		Forms:          []FormRow{{Name: "Example Form", Stage: "Offer", Count: 2}},
-		TakeHomeToSend: 1, TakeHomeToGrade: 0,
+		TakeHomeToSend: 1, TakeHomeToGrade: 0, OffersCount: ptrInt(1), AlertsCount: 0,
 	}
 	gotJSON, _ := json.Marshal(row)
 	var got map[string]any
@@ -99,18 +106,14 @@ func TestNewTasksRow(t *testing.T) {
 	var wantM map[string]any
 	_ = json.Unmarshal(wantJSON, &wantM)
 	for k, v := range wantM {
-		if k == "offers" || k == "alerts" {
-			continue
-		}
 		if string(mustJSON(got[k])) != string(mustJSON(v)) {
 			t.Errorf("%s: got %s want %s", k, mustJSON(got[k]), mustJSON(v))
 		}
 	}
-	if got["offers"].(map[string]any)["something"] != "unverified" {
-		t.Errorf("offers not passed through raw: %v", got["offers"])
-	}
-	if got["alerts"].(map[string]any)["totalCount"] != float64(0) {
-		t.Errorf("alerts not passed through raw: %v", got["alerts"])
+	for _, k := range []string{"offers", "alerts", "something"} {
+		if _, ok := got[k]; ok {
+			t.Errorf("raw %s leaked into the row", k)
+		}
 	}
 }
 
@@ -121,8 +124,11 @@ func TestNewTasksRowEmptyResponse(t *testing.T) {
 	}
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
-	if m["offers"] != nil || m["alerts"] != nil {
-		t.Fatalf("missing raw fields should be null: %s", b)
+	if v, ok := m["offers_count"]; !ok || v != nil {
+		t.Fatalf("offers without a count should be null: %s", b)
+	}
+	if m["alerts_count"] != float64(0) {
+		t.Fatalf("alerts_count: %s", b)
 	}
 	if _, ok := m["forms"].([]any); !ok {
 		t.Fatalf("forms should be an empty array: %s", b)
@@ -145,6 +151,8 @@ func TestEndpoints(t *testing.T) {
 }
 
 func ptr(v int64) *int64 { return &v }
+
+func ptrInt(v int) *int { return &v }
 
 func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)

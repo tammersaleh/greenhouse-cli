@@ -1,7 +1,6 @@
 package greenhouse
 
 import (
-	"encoding/json"
 	"net/url"
 	"strconv"
 )
@@ -56,14 +55,17 @@ func NewStageRows(input string, jobID int64, stages []Stage) []StageRow {
 		rows = append(rows, StageRow{
 			Input: input, JobID: jobID, Stage: s.Name, Order: i + 1, Count: s.Count,
 			Reviewable: s.IsAppReviewable, ReviewPermitted: s.AppReviewPermitted,
-			InterviewStageID: interviewStageID(s.AppReviewPath),
 		})
+		if s.IsAppReviewable {
+			rows[i].InterviewStageID = interviewStageID(s.AppReviewPath)
+		}
 	}
 	return rows
 }
 
 // interviewStageID reads interview_stage_id from an appReviewPath query
 // string. Nil when the path is empty, unparsable, or lacks the parameter.
+// Only reviewable stages carry one (SPEC.md).
 func interviewStageID(path string) *int64 {
 	if path == "" {
 		return nil
@@ -90,25 +92,25 @@ type FormRow struct {
 	Count int    `json:"count"`
 }
 
-// TasksRow is the flattened job tasks row. Offers and Alerts are the raw
-// server JSON: their shapes are unverified.
+// TasksRow is the flattened job tasks row. OffersCount is nil when the
+// server's offers object carries no count.
 type TasksRow struct {
-	Input                    string          `json:"input"`
-	JobID                    int64           `json:"job_id"`
-	ApplicationReviewCount   int             `json:"application_review_count"`
-	HiringManagerReviewCount int             `json:"hiring_manager_review_count"`
-	NeedsDecisionAll         int             `json:"needs_decision_all"`
-	NeedsDecisionMine        int             `json:"needs_decision_mine"`
-	NeedsInterviewAll        int             `json:"needs_interview_all"`
-	NeedsInterviewMine       int             `json:"needs_interview_mine"`
-	InterviewsToday          int             `json:"interviews_today"`
-	ScorecardsDue            int             `json:"scorecards_due"`
-	FormsToSend              int             `json:"forms_to_send"`
-	Forms                    []FormRow       `json:"forms"`
-	TakeHomeToSend           int             `json:"take_home_to_send"`
-	TakeHomeToGrade          int             `json:"take_home_to_grade"`
-	Offers                   json.RawMessage `json:"offers"`
-	Alerts                   json.RawMessage `json:"alerts"`
+	Input                    string    `json:"input"`
+	JobID                    int64     `json:"job_id"`
+	ApplicationReviewCount   int       `json:"application_review_count"`
+	HiringManagerReviewCount int       `json:"hiring_manager_review_count"`
+	NeedsDecisionAll         int       `json:"needs_decision_all"`
+	NeedsDecisionMine        int       `json:"needs_decision_mine"`
+	NeedsInterviewAll        int       `json:"needs_interview_all"`
+	NeedsInterviewMine       int       `json:"needs_interview_mine"`
+	InterviewsToday          int       `json:"interviews_today"`
+	ScorecardsDue            int       `json:"scorecards_due"`
+	FormsToSend              int       `json:"forms_to_send"`
+	Forms                    []FormRow `json:"forms"`
+	TakeHomeToSend           int       `json:"take_home_to_send"`
+	TakeHomeToGrade          int       `json:"take_home_to_grade"`
+	OffersCount              *int      `json:"offers_count"`
+	AlertsCount              int       `json:"alerts_count"`
 }
 
 // NewTasksRow flattens pipeline_tasks. Review counts are keyed on
@@ -126,8 +128,8 @@ func NewTasksRow(input string, jobID int64, t *PipelineTasksResponse) TasksRow {
 		Forms:              make([]FormRow, 0, len(t.FormsToSend.Forms)),
 		TakeHomeToSend:     t.TakeHomeTestsToBeSent.Count,
 		TakeHomeToGrade:    t.TakeHomeTestsToBeGraded.Count,
-		Offers:             rawOrNull(t.Offers),
-		Alerts:             rawOrNull(t.Alerts),
+		OffersCount:        t.Offers.Count,
+		AlertsCount:        t.Alerts.TotalCount,
 	}
 	for _, s := range t.ReviewableStages.Stages {
 		switch s.ReviewType {
@@ -148,12 +150,4 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
-}
-
-// rawOrNull keeps json.Marshal from choking on an empty RawMessage.
-func rawOrNull(r json.RawMessage) json.RawMessage {
-	if len(r) == 0 {
-		return json.RawMessage("null")
-	}
-	return r
 }

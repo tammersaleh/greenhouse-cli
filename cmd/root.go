@@ -33,6 +33,7 @@ type CLI struct {
 	retryBaseDelay  time.Duration
 
 	Auth    AuthCmd    `cmd:"" help:"Manage the Greenhouse session."`
+	Job     JobCmd     `cmd:"" help:"Jobs: list, pipeline counts, task counts."`
 	Version VersionCmd `cmd:"" help:"Show version."`
 }
 

@@ -1,7 +1,5 @@
 package greenhouse
 
-import "encoding/json"
-
 // Decoded shapes of the JSON endpoints, as served on 2026-10-08. Fields the
 // CLI never emits (paths, hrefs) are left out.
 
@@ -45,10 +43,13 @@ type Stage struct {
 	AppReviewPath      string `json:"appReviewPath"`
 }
 
-// PipelineTasksResponse is GET /sdash/<job>/pipeline_tasks. offers and
-// alerts are kept raw: their shapes were not verified during discovery.
+// PipelineTasksResponse is GET /sdash/<job>/pipeline_tasks. Only counts
+// are decoded from offers and alerts: their item shapes were not verified
+// during discovery and may carry candidate data.
 type PipelineTasksResponse struct {
-	Alerts           json.RawMessage `json:"alerts"`
+	Alerts struct {
+		TotalCount int `json:"totalCount"`
+	} `json:"alerts"`
 	ReviewableStages struct {
 		Stages []ReviewableStage `json:"stages"`
 	} `json:"reviewableStages"`
@@ -76,7 +77,9 @@ type PipelineTasksResponse struct {
 	TakeHomeTestsToBeGraded struct {
 		Count int `json:"count"`
 	} `json:"takeHomeTestsToBeGraded"`
-	Offers json.RawMessage `json:"offers"`
+	Offers struct {
+		Count *int `json:"count"`
+	} `json:"offers"`
 }
 
 // ReviewableStage is one entry of pipeline_tasks.reviewableStages.stages.
