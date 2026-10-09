@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/tammersaleh/greenhouse-cli/compare/v1.1.0...v1.1.1) (2026-10-09)
+
+
+### Bug Fixes
+
+* resolver 500 is application_not_found ([10ec23f](https://github.com/tammersaleh/greenhouse-cli/commit/10ec23f90a82cc670051ed5b44f3451dd184abf2))
+
 ## [1.1.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.0.0...v1.1.0) (2026-10-09)
 
 
