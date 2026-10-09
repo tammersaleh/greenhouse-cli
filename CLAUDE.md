@@ -6,7 +6,7 @@ Agent-first CLI for reading Greenhouse Recruiting as the logged-in user. The bin
 
 ## Status
 
-Scaffolded 2026-10-09: `version`, output package, mise/lint/goreleaser/release-please, SPEC.md. Landed 2026-10-09: `internal/api` (client, retries, tracer), `internal/auth` (credentials file, Chrome reader), `internal/greenhouse` js-metadata extractor, `auth login|status|logout`, `job list|pipeline|tasks`, react-props and candidate-table parsers, `candidate list`, `review list`, `application get|scorecards|stages|interviews|activity` (shared `runInfo` loop, `BodyText`, `StripPaths`). Live verification of `application` against the installed binary is pending. Next: the agent skill, then the deferred commands in SPEC.md.
+Scaffolded 2026-10-09: `version`, output package, mise/lint/goreleaser/release-please, SPEC.md. Landed 2026-10-09: `internal/api` (client, retries, tracer), `internal/auth` (credentials file, Chrome reader), `internal/greenhouse` js-metadata extractor, `auth login|status|logout`, `job list|pipeline|tasks`, react-props and candidate-table parsers, `candidate list`, `review list`, `application get|scorecards|stages|interviews|activity` (shared `runInfo` loop, `BodyText`, `StripPaths`). All five `application` commands verified live on the installed 1.1.0 binary 2026-10-09. Next: the agent skill, then the deferred commands in SPEC.md.
 
 ## Greenhouse API notes
 
@@ -66,7 +66,7 @@ Application review queue
 
 Application resolution and detail
 
-- `GET /applications/<app>` -> 302 `Location: https://app6.greenhouse.io/people/<person>?application_id=<app>`. The resolver; verified on review-stage, interview-stage, and rejected applications (re-verified 2026-10-09). A JSON-mode request also redirects, so `api.Client.Get` in HTML mode is used and `Location` read.
+- `GET /applications/<app>` -> 302 `Location: https://app6.greenhouse.io/people/<person>?application_id=<app>`. The resolver; verified on review-stage, interview-stage, and rejected applications (re-verified 2026-10-09). An id that does not exist answers 500, not 404 (verified 2026-10-09 with `application get 1`); the resolver treats any non-redirect, non-retryable response as `application_not_found`. A JSON-mode request also redirects, so `api.Client.Get` in HTML mode is used and `Location` read.
 - `GET /applications/<app>/result` -> HTML `<table class="person ..." application="<app>" person="<person>" current-interview-stage-id="...">` (single search-result row; alternative resolver, also carries the current stage id).
 - `P = /people/<person>/applications/<app>/redesign` (all JSON, XHR headers). Shapes captured 2026-10-09:
   - `GET P/candidate_details` -> `{candidateName:{first_name, legal_name, preferred_name|null, last_name, full_name, full_legal_name}, details:{currentJob:{title|null, company|null}, educations:[], employments:[], addresses:[{id, value, address_type_id:{value, label}}], tags:[{label, value}], customFields:[{id, name, value, value_type, field_type, private, ...}], websites:[]}, pronouns|null, location|null, permissions, gdprRule, educationOptions, emailOptions, phoneNumberOptions, addressOptions, websiteOptions, currencyOptions, referralFields}`. Emails and phones are not here; they are on the header. `educations`, `employments`, `websites` element shapes are unverified (empty live).
