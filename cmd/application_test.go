@@ -1,0 +1,506 @@
+package cmd
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/tammersaleh/greenhouse-cli/internal/output"
+)
+
+// Synthetic payloads for application 2001 of person 1001. Shapes follow the
+// live captures of 2026-10-09; every value is invented.
+
+const appCandidateDetailsJSON = `{
+  "candidateName":{"first_name":"Alice","legal_name":"Alice","preferred_name":null,"last_name":"Adams","full_name":"Alice Adams","full_legal_name":"Alice Adams"},
+  "educationOptions":{"schoolPath":"/s"},
+  "details":{"currentJob":{"title":"Staff Engineer","company":"Example Corp"},"educations":[],"employments":[],
+    "addresses":[{"id":5,"value":"1 Example St","address_type_id":{"value":1,"label":"Home"}}],
+    "tags":[{"label":"tag-a","value":1}],
+    "customFields":[{"id":1,"name":"LinkedIn","value":"https://www.linkedin.com/in/example","options_url":null},{"id":2,"name":"Empty","value":null}],
+    "websites":[]},
+  "pronouns":null,"location":null}`
+
+const appApplicationDetailsJSON = `{"details":{"applicationDate":"September 14, 2026","jobName":"Example Engineer","jobLocation":"Remote"},"formsPath":"/f"}`
+
+func appHeaderJSON(resume bool) string {
+	r := "null"
+	if resume {
+		r = `{"id":7,"downloadUrl":"/person_attachments/7/download","previewUrl":"/person_attachments/7/preview","extension":"pdf"}`
+	}
+	return `{"statusLabels":{"isPrivate":false,"source":{"referral":true,"internal":false,"agency":false,"display":"Referral","display_url":null}},
+  "tags":[{"label":"tag-a","value":1}],"isFollowed":true,"allJobsPath":"/people/1001","currentJobPath":"/sdash/4563558006","jobId":4563558006,
+  "emails":[{"id":1,"email_address":"alice@example.com","email_type":{"value":1,"label":"Personal"}}],
+  "phoneNumbers":[{"id":1,"phone_number":"+1 555 0100","phone_type":{"value":1,"label":"Mobile"}}],
+  "resume":` + r + `,"toggleFollowingPath":"/t"}`
+}
+
+const appStagesJSON = `{"applicationStages":[
+  {"id":3001,"hpis_id":7423550006,"name":"Application Review","is_current_stage":false,"app_reviewable":true,"order":1,
+   "tasks":[{"type":"application_review","status":"completed","action_time":"2026-09-15T10:00:00.000-07:00","payload":{"name":"Review application"}}],
+   "entered_date":"2026-09-14T09:00:00.000-07:00","exit_date":"2026-09-15T10:00:00.000-07:00","days_in_stage":1,"stage_interviews_path":"/application_stages/3001/interviews/redesign"},
+  {"id":3002,"hpis_id":7423552006,"name":"Phone Screen","is_current_stage":true,"app_reviewable":false,"order":2,
+   "tasks":[{"type":"interview","status":"to_do","action_time":"2026-09-16T10:00:00.000-07:00","payload":{"name":"Phone Screen"}}],
+   "entered_date":"2026-09-15T10:00:00.000-07:00","exit_date":null,"days_in_stage":3,"stage_interviews_path":"/application_stages/3002/interviews/redesign"},
+  {"id":3003,"hpis_id":7423553006,"name":"Offer","is_current_stage":false,"app_reviewable":false,"order":3,"tasks":[],
+   "entered_date":null,"exit_date":null,"days_in_stage":null,"stage_interviews_path":"/application_stages/3003/interviews/redesign"}
+]}`
+
+const appScorecardsJSON = `{"scorecards":[
+  {"id":5001,"notes":"<p>Strong &amp; clear</p><p>Hire</p>","interview_name":"Phone Screen","interviewer_name":"Carol Chen","view_path":"/scorecards/5001",
+   "scorecard_questions":[],"overall_recommendation":"yes","candidate_attributes":[],"updated_at":"2026-09-16T12:00:00.000-07:00","edited":false}
+ ],"awaiting_feedback":[],"candidate_attributes":{"all":[],"by_interviewer":[],"by_stage":[]}}`
+
+const appActivityJSON = `{"activity_feed":[
+  {"id":7001,"type":"email","activity_path":"/notes/7001","author":"Carol Chen","subject":"Interview confirmation","body":"<p>See you &amp; team</p><p>Thanks</p>",
+   "created_at":"2026-09-17T08:00:00.000-07:00","visibility":"publicly_visible","email_from":"carol@example.com","email_to":"alice@example.com","email_cc":""},
+  {"id":7003,"type":"activity","activity_path":"/notes/7003","author":"Bob Brown","subject":null,"body":"moved to Phone Screen",
+   "created_at":"2026-09-15T10:00:00.000-07:00","visibility":"admin_only_visible","email_from":null,"email_to":null,"email_cc":""}
+ ],"has_more":false}`
+
+const appPhoneScreenInterviewsJSON = `[
+  {"id":6001,"starts_at":"2026-09-18T10:00:00.000-07:00","ends_at":"2026-09-18T10:30:00.000-07:00","hiring_plan_interview_step_id":8001,"location":"Zoom",
+   "video_conferencing_provider":"zoom","video_conferencing_join_url":"https://zoom.example.com/j/1","name":"Phone Screen","priority":1,"schedule_path":"/s",
+   "take_home_test":false,"status":"COMPLETE","scorecard_only":false,
+   "interviewers":[{"id":1,"display_name":"Carol Chen","user_id":9001,"needs_scorecard":false,"scorecard":{"id":5001,"notes":"<p>x</p>","view_path":"/v"}}]},
+  {"id":null,"starts_at":null,"ends_at":null,"hiring_plan_interview_step_id":8002,"location":null,"video_conferencing_provider":null,"video_conferencing_join_url":null,
+   "name":"Hiring Manager Screen","priority":2,"take_home_test":false,"status":"TO_BE_SCHEDULED","scorecard_only":false,"interviewers":[]}
+]`
+
+const appReviewInterviewsJSON = `[{"id":null,"starts_at":null,"ends_at":null,"hiring_plan_interview_step_id":8000,"name":"Application Review","priority":1,"take_home_test":false,"status":"COLLECT_FEEDBACK","scorecard_only":false,"interviewers":[]}]`
+
+// appFixtures is what the fake serves for one application.
+type appFixtures struct {
+	candidateDetails, applicationDetails, header, stages, scorecards, activity string
+	interviews                                                                 map[string]string // stage id -> JSON array
+}
+
+func defaultAppFixtures() appFixtures {
+	return appFixtures{
+		candidateDetails: appCandidateDetailsJSON, applicationDetails: appApplicationDetailsJSON, header: appHeaderJSON(true),
+		stages: appStagesJSON, scorecards: appScorecardsJSON, activity: appActivityJSON,
+		interviews: map[string]string{"3001": appReviewInterviewsJSON, "3002": appPhoneScreenInterviewsJSON, "3003": "[]"},
+	}
+}
+
+// serveApplication installs the resolver redirect for app -> person and
+// every detail endpoint. JSON endpoints demand the live session and the XHR
+// header; location is the resolver's Location header.
+func serveApplication(f *fakeGreenhouse, app, person int64, location string, fx appFixtures) {
+	f.handle(fmt.Sprintf("/applications/%d", app), func(w http.ResponseWriter, r *http.Request) {
+		if sessionOf(r) != "live-session" {
+			http.Redirect(w, r, "/users/sign_in", http.StatusFound)
+			return
+		}
+		w.Header().Set("Location", location)
+		w.WriteHeader(http.StatusFound)
+	})
+	jsonHandler := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if sessionOf(r) != "live-session" {
+				http.Redirect(w, r, "/users/sign_in.json", http.StatusFound)
+				return
+			}
+			if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, body)
+		}
+	}
+	base := fmt.Sprintf("/people/%d/applications/%d/redesign/", person, app)
+	f.handle(base+"candidate_details", jsonHandler(fx.candidateDetails))
+	f.handle(base+"application_details", jsonHandler(fx.applicationDetails))
+	f.handle(base+"stages", jsonHandler(fx.stages))
+	f.handle(base+"scorecards", jsonHandler(fx.scorecards))
+	f.handle(base+"activity_feed", jsonHandler(fx.activity))
+	f.handle(fmt.Sprintf("/candidate_profiles/%d/header", person), jsonHandler(fx.header))
+	for stage, body := range fx.interviews {
+		f.handle("/application_stages/"+stage+"/interviews/redesign", jsonHandler(body))
+	}
+}
+
+func TestApplicationGet(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, f.srv.URL+"/people/1001?application_id=2001", defaultAppFixtures())
+	rows, _, err := run(t, f, "", "application", "get", "2001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows: %v", rows)
+	}
+	row := rows[0]
+	want := map[string]any{
+		"input": "2001", "application_id": float64(2001), "person_id": float64(1001), "job_id": float64(4563558006),
+		"job_name": "Example Engineer", "job_location": "Remote", "applied_at": "September 14, 2026", "applied_at_iso": "2026-09-14",
+		"name": "Alice Adams", "first_name": "Alice", "last_name": "Adams", "preferred_name": nil, "pronouns": nil,
+		"location": nil, "company": "Example Corp", "title": "Staff Engineer", "source": "Referral",
+		"is_referral": true, "is_internal": false, "is_agency": false, "is_private": false, "followed": true,
+		"current_stage": "Phone Screen", "current_stage_id": float64(3002), "has_resume": true,
+	}
+	for k, v := range want {
+		if got, ok := row[k]; !ok || fmt.Sprint(got) != fmt.Sprint(v) {
+			t.Errorf("%s: got %v (present %v) want %v", k, got, ok, v)
+		}
+	}
+	if fmt.Sprint(row["emails"]) != "[map[type:Personal value:alice@example.com]]" || fmt.Sprint(row["phones"]) != "[map[type:Mobile value:+1 555 0100]]" || fmt.Sprint(row["addresses"]) != "[map[type:Home value:1 Example St]]" {
+		t.Errorf("contacts: %v %v %v", row["emails"], row["phones"], row["addresses"])
+	}
+	if fmt.Sprint(row["tags"]) != "[tag-a]" || fmt.Sprint(row["custom_fields"]) != "map[LinkedIn:https://www.linkedin.com/in/example]" {
+		t.Errorf("tags/custom_fields: %v %v", row["tags"], row["custom_fields"])
+	}
+	for _, k := range []string{"employment", "education", "websites"} {
+		if fmt.Sprint(row[k]) != "[]" {
+			t.Errorf("%s: %v", k, row[k])
+		}
+	}
+	for k := range row {
+		if strings.HasSuffix(k, "_path") || strings.HasSuffix(k, "Url") || k == "resume" {
+			t.Errorf("leaked %s", k)
+		}
+	}
+	if m := meta(t, rows); m["has_more"] != false || m["error_count"] != nil {
+		t.Fatalf("meta: %v", m)
+	}
+	// One resolution, then the four detail requests, all as XHR.
+	var paths []string
+	for _, r := range f.requests {
+		paths = append(paths, r.Path)
+		if r.Path != "/applications/2001" && r.XHR != "XMLHttpRequest" {
+			t.Errorf("%s fetched without XHR headers", r.Path)
+		}
+	}
+	if fmt.Sprint(paths) != "[/applications/2001 /people/1001/applications/2001/redesign/candidate_details /people/1001/applications/2001/redesign/application_details /candidate_profiles/1001/header /people/1001/applications/2001/redesign/stages]" {
+		t.Fatalf("requests: %v", paths)
+	}
+}
+
+func TestApplicationGetNoResume(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	fx := defaultAppFixtures()
+	fx.header = appHeaderJSON(false)
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", fx)
+	rows, _, err := run(t, f, "", "application", "get", "2001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0]["has_resume"] != false {
+		t.Fatalf("row: %v", rows[0])
+	}
+}
+
+func TestApplicationResolverFailures(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", defaultAppFixtures())
+	// 2002 answers 200 with a page instead of the redirect.
+	f.handle("/applications/2002", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<html><body>not here</body></html>")
+	})
+	// 2003 redirects somewhere that is not a person.
+	f.handle("/applications/2003", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/dashboard", http.StatusFound)
+	})
+	// 2004 is not registered: 404.
+	rows, _, err := run(t, f, "", "application", "get", "abc", "2002", "2001", "2003", "2004")
+	wantExit(t, err, output.ExitGeneral, "")
+	if len(rows) != 6 {
+		t.Fatalf("rows: %v", rows)
+	}
+	if rows[0]["error"] != "invalid_application_id" || rows[0]["input"] != "abc" {
+		t.Errorf("row 0: %v", rows[0])
+	}
+	for i, in := range map[int]string{1: "2002", 3: "2003", 4: "2004"} {
+		if rows[i]["error"] != "application_not_found" || rows[i]["input"] != in {
+			t.Errorf("row %d: %v", i, rows[i])
+		}
+	}
+	if rows[2]["application_id"] != float64(2001) || rows[2]["error"] != nil {
+		t.Errorf("row 2: %v", rows[2])
+	}
+	if m := meta(t, rows); m["error_count"] != float64(4) || m["error"] != nil {
+		t.Fatalf("meta: %v", m)
+	}
+	if f.count("/applications/abc") != 0 {
+		t.Fatal("non-numeric input must not reach the network")
+	}
+}
+
+func TestApplicationScorecards(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	fx := defaultAppFixtures()
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", fx)
+	rows, _, err := run(t, f, "", "application", "scorecards", "2001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows: %v", rows)
+	}
+	row := rows[0]
+	for k, v := range map[string]any{
+		"input": "2001", "application_id": float64(2001), "scorecard_id": float64(5001), "interview": "Phone Screen", "interviewer": "Carol Chen",
+		"submitted_at": "2026-09-16T12:00:00.000-07:00", "overall_recommendation": "yes", "edited": false,
+		"body": "<p>Strong &amp; clear</p><p>Hire</p>", "body_text": "Strong & clear\nHire", "attributes": []any{}, "questions": []any{},
+	} {
+		if fmt.Sprint(row[k]) != fmt.Sprint(v) {
+			t.Errorf("%s: got %v want %v", k, row[k], v)
+		}
+	}
+	if _, ok := row["submitted_at_iso"]; ok {
+		t.Error("ISO strings must not gain an _iso sibling")
+	}
+	if _, ok := row["view_path"]; ok {
+		t.Error("leaked view_path")
+	}
+
+	// Zero scorecards is zero rows and a clean trailer.
+	fx.scorecards = `{"scorecards":[],"awaiting_feedback":[],"candidate_attributes":{"all":[],"by_interviewer":[],"by_stage":[]}}`
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", fx)
+	rows, _, err = run(t, f, "", "application", "scorecards", "2001")
+	if err != nil || len(rows) != 1 || meta(t, rows)["error_count"] != nil {
+		t.Fatalf("empty: %v %v", rows, err)
+	}
+}
+
+func TestApplicationStages(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", defaultAppFixtures())
+	rows, _, err := run(t, f, "", "application", "stages", "2001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 4 {
+		t.Fatalf("rows: %v", rows)
+	}
+	for k, v := range map[string]any{
+		"input": "2001", "application_id": float64(2001), "stage_id": float64(3001), "interview_stage_id": float64(7423550006), "stage": "Application Review",
+		"order": float64(1), "is_current": false, "app_reviewable": true, "entered_at": "2026-09-14T09:00:00.000-07:00", "exited_at": "2026-09-15T10:00:00.000-07:00",
+		"days_in_stage": float64(1), "task_count": float64(1),
+		"tasks": "[map[action_time:2026-09-15T10:00:00.000-07:00 name:Review application status:completed type:application_review]]",
+	} {
+		if fmt.Sprint(rows[0][k]) != fmt.Sprint(v) {
+			t.Errorf("%s: got %v want %v", k, rows[0][k], v)
+		}
+	}
+	if rows[1]["is_current"] != true || rows[1]["exited_at"] != nil {
+		t.Errorf("row 1: %v", rows[1])
+	}
+	if rows[2]["entered_at"] != nil || rows[2]["days_in_stage"] != nil || rows[2]["task_count"] != float64(0) || fmt.Sprint(rows[2]["tasks"]) != "[]" {
+		t.Errorf("row 2: %v", rows[2])
+	}
+	if f.count("/application_stages/3001/interviews/redesign") != 0 {
+		t.Fatal("stages must not fetch interviews")
+	}
+}
+
+func TestApplicationInterviews(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", defaultAppFixtures())
+	rows, _, err := run(t, f, "", "application", "interviews", "2001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 4 {
+		t.Fatalf("want 3 interviews + trailer: %v", rows)
+	}
+	// Stage order, then server order within a stage.
+	if rows[0]["stage"] != "Application Review" || rows[1]["interview"] != "Phone Screen" || rows[2]["interview"] != "Hiring Manager Screen" {
+		t.Fatalf("order: %v", rows)
+	}
+	scheduled := rows[1]
+	for k, v := range map[string]any{
+		"input": "2001", "application_id": float64(2001), "stage": "Phone Screen", "stage_id": float64(3002), "interview_stage_id": float64(7423552006),
+		"interview_id": float64(6001), "interview_step_id": float64(8001), "status": "COMPLETE", "scheduled_at": "2026-09-18T10:00:00.000-07:00",
+		"ends_at": "2026-09-18T10:30:00.000-07:00", "location": "Zoom", "video_provider": "zoom", "scorecard_submitted": true,
+		"take_home_test": false, "scorecard_only": false, "priority": float64(1),
+		"interviewers": "[map[name:Carol Chen needs_scorecard:false scorecard_id:5001 scorecard_submitted:true user_id:9001]]",
+	} {
+		if fmt.Sprint(scheduled[k]) != fmt.Sprint(v) {
+			t.Errorf("%s: got %v want %v", k, scheduled[k], v)
+		}
+	}
+	unscheduled := rows[2]
+	if v, ok := unscheduled["interview_id"]; !ok || v != nil {
+		t.Errorf("unscheduled interview_id: %v (present %v)", v, ok)
+	}
+	if unscheduled["scheduled_at"] != nil || unscheduled["scorecard_submitted"] != false || fmt.Sprint(unscheduled["interviewers"]) != "[]" {
+		t.Errorf("unscheduled: %v", unscheduled)
+	}
+	for _, row := range rows[:3] {
+		for k := range row {
+			if strings.Contains(k, "join_url") || strings.HasSuffix(k, "_path") {
+				t.Errorf("leaked %s", k)
+			}
+		}
+	}
+	for _, stage := range []string{"3001", "3002", "3003"} {
+		if f.count("/application_stages/"+stage+"/interviews/redesign") != 1 {
+			t.Errorf("stage %s interviews fetched %d times", stage, f.count("/application_stages/"+stage+"/interviews/redesign"))
+		}
+	}
+	if f.count("/applications/2001") != 1 {
+		t.Fatal("resolver must run once per input")
+	}
+}
+
+func TestApplicationActivity(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	fx := defaultAppFixtures()
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", fx)
+	rows, _, err := run(t, f, "", "application", "activity", "2001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("rows: %v", rows)
+	}
+	for k, v := range map[string]any{
+		"input": "2001", "application_id": float64(2001), "activity_id": float64(7001), "kind": "email", "author": "Carol Chen",
+		"created_at": "2026-09-17T08:00:00.000-07:00", "subject": "Interview confirmation", "visibility": "publicly_visible",
+		"email_from": "carol@example.com", "email_to": "alice@example.com", "body": "<p>See you &amp; team</p><p>Thanks</p>", "body_text": "See you & team\nThanks",
+	} {
+		if fmt.Sprint(rows[0][k]) != fmt.Sprint(v) {
+			t.Errorf("%s: got %v want %v", k, rows[0][k], v)
+		}
+	}
+	if _, ok := rows[0]["email_cc"]; ok {
+		t.Error("empty email_cc must be omitted")
+	}
+	if _, ok := rows[1]["email_from"]; ok || rows[1]["subject"] != nil || rows[1]["kind"] != "activity" {
+		t.Errorf("row 1: %v", rows[1])
+	}
+	if m := meta(t, rows); m["has_more"] != false {
+		t.Fatalf("meta: %v", m)
+	}
+
+	// The server's has_more flag surfaces on the trailer.
+	fx.activity = strings.Replace(appActivityJSON, `"has_more":false`, `"has_more":true`, 1)
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", fx)
+	rows, _, err = run(t, f, "", "application", "activity", "2001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := meta(t, rows); m["has_more"] != true || m["next_cursor"] != nil {
+		t.Fatalf("meta: %v", m)
+	}
+}
+
+func TestApplicationFieldsProjection(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", defaultAppFixtures())
+	rows, _, err := run(t, f, "", "--fields", "name,current_stage,nope", "application", "get", "2001", "9")
+	wantExit(t, err, output.ExitGeneral, "")
+	if fmt.Sprint(rows[0]) != "map[current_stage:Phone Screen input:2001 name:Alice Adams nope:<nil>]" {
+		t.Fatalf("row: %v", rows[0])
+	}
+	if rows[1]["error"] != "application_not_found" || rows[1]["input"] != "9" {
+		t.Fatalf("error row must survive --fields: %v", rows[1])
+	}
+}
+
+func TestApplicationNotAuthed(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", defaultAppFixtures())
+	// The resolver passes but the session dies before the JSON endpoint.
+	f.handle("/people/1001/applications/2001/redesign/candidate_details", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/users/sign_in.json", http.StatusFound)
+	})
+	rows, _, err := run(t, f, "", "application", "get", "2001", "2001")
+	wantExit(t, err, output.ExitAuth, "not_authed")
+	if m := meta(t, rows); m["error"] != "not_authed" {
+		t.Fatalf("meta: %v", m)
+	}
+	if f.count("/applications/2001") != 1 {
+		t.Fatal("an auth failure ends the run")
+	}
+
+	// A dead session at the resolver is the same failure.
+	loggedIn(t, f, path, "dead-session")
+	rows, _, err = run(t, f, "", "application", "stages", "2001")
+	wantExit(t, err, output.ExitAuth, "not_authed")
+	if m := meta(t, rows); m["error"] != "not_authed" {
+		t.Fatalf("meta: %v", m)
+	}
+}
+
+func TestApplicationForbiddenIsFatal(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", defaultAppFixtures())
+	f.handle("/people/1001/applications/2001/redesign/scorecards", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	rows, _, err := run(t, f, "", "application", "scorecards", "2001", "2001")
+	wantExit(t, err, output.ExitGeneral, "forbidden")
+	if m := meta(t, rows); m["error"] != "forbidden" || m["error_count"] != float64(1) {
+		t.Fatalf("meta: %v", m)
+	}
+	if f.count("/applications/2001") != 1 {
+		t.Fatal("forbidden ends the run")
+	}
+}
+
+func TestApplicationParseErrorInline(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	fx := defaultAppFixtures()
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", fx)
+	fx2 := defaultAppFixtures()
+	fx2.stages = `{"somethingElse":[]}`
+	serveApplication(f, 2002, 1002, "/people/1002?application_id=2002", fx2)
+	f.handle("/people/1001/applications/2001/redesign/activity_feed", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<html>not json</html>")
+	})
+	rows, _, err := run(t, f, "", "application", "stages", "2002", "2001")
+	wantExit(t, err, output.ExitGeneral, "")
+	if rows[0]["error"] != "parse_error" || rows[0]["input"] != "2002" || rows[1]["stage_id"] != float64(3001) {
+		t.Fatalf("rows: %v", rows)
+	}
+	if m := meta(t, rows); m["error_count"] != float64(1) {
+		t.Fatalf("meta: %v", m)
+	}
+	rows, _, err = run(t, f, "", "application", "activity", "2001")
+	wantExit(t, err, output.ExitGeneral, "")
+	if rows[0]["error"] != "parse_error" || meta(t, rows)["error_count"] != float64(1) {
+		t.Fatalf("html from a json endpoint: %v", rows)
+	}
+}
+
+func TestApplicationInterviewsStagePathMissing(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	fx := defaultAppFixtures()
+	fx.stages = `{"applicationStages":[{"id":3001,"hpis_id":1,"name":"S","order":1,"tasks":[]}]}`
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", fx)
+	rows, _, err := run(t, f, "", "application", "interviews", "2001")
+	wantExit(t, err, output.ExitGeneral, "")
+	if rows[0]["error"] != "parse_error" {
+		t.Fatalf("a stage without stage_interviews_path is a parse error, got %v", rows)
+	}
+}

@@ -47,18 +47,18 @@ func ServerPath(p string) (string, error) {
 func ParseApplicationRedirect(location string, appID int64) (int64, error) {
 	u, err := url.Parse(location)
 	if err != nil {
-		return 0, fmt.Errorf("Location %q is not a URL", location)
+		return 0, fmt.Errorf("redirect location %q is not a URL", location)
 	}
 	rest, ok := strings.CutPrefix(strings.TrimSuffix(u.Path, "/"), "/people/")
 	if !ok || strings.Contains(rest, "/") {
-		return 0, fmt.Errorf("Location path %q is not /people/<person>", u.Path)
+		return 0, fmt.Errorf("redirect path %q is not /people/<person>", u.Path)
 	}
 	person, err := strconv.ParseInt(rest, 10, 64)
 	if err != nil || person <= 0 {
-		return 0, fmt.Errorf("Location path %q has no numeric person id", u.Path)
+		return 0, fmt.Errorf("redirect path %q has no numeric person id", u.Path)
 	}
 	if q := u.Query().Get("application_id"); q != "" && q != strconv.FormatInt(appID, 10) {
-		return 0, fmt.Errorf("Location names application %s, not %d", q, appID)
+		return 0, fmt.Errorf("redirect names application %s, not %d", q, appID)
 	}
 	return person, nil
 }

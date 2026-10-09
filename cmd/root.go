@@ -32,11 +32,12 @@ type CLI struct {
 	retryAttempts   int
 	retryBaseDelay  time.Duration
 
-	Auth      AuthCmd      `cmd:"" help:"Manage the Greenhouse session."`
-	Job       JobCmd       `cmd:"" help:"Jobs: list, pipeline counts, task counts."`
-	Candidate CandidateCmd `cmd:"" help:"Candidates: list a job's candidate table."`
-	Review    ReviewCmd    `cmd:"" help:"Review queues: applications awaiting review."`
-	Version   VersionCmd   `cmd:"" help:"Show version."`
+	Auth        AuthCmd        `cmd:"" help:"Manage the Greenhouse session."`
+	Job         JobCmd         `cmd:"" help:"Jobs: list, pipeline counts, task counts."`
+	Candidate   CandidateCmd   `cmd:"" help:"Candidates: list a job's candidate table."`
+	Review      ReviewCmd      `cmd:"" help:"Review queues: applications awaiting review."`
+	Application ApplicationCmd `cmd:"" help:"Applications: detail, scorecards, stages, interviews, activity."`
+	Version     VersionCmd     `cmd:"" help:"Show version."`
 }
 
 // Context returns a context honoring --timeout and --trace.
