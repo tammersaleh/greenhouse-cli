@@ -7,7 +7,6 @@ import (
 
 	"github.com/tammersaleh/greenhouse-cli/internal/api"
 	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
 )
 
 // CandidateCmd groups candidate commands.
@@ -79,12 +78,5 @@ func jobNotFoundOr(input string, err error) error {
 	if !errors.As(err, &nf) {
 		return err
 	}
-	return &output.Error{
-		Err:      "job_not_found",
-		Detail:   fmt.Sprintf("No job '%s' visible to this user", input),
-		Hint:     "Check the id against 'greenhouse job list --status all'.",
-		Input:    input,
-		Endpoint: nf.Endpoint,
-		Code:     output.ExitGeneral,
-	}
+	return jobNotFound(input, nf.Endpoint)
 }

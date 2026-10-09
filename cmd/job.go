@@ -2,10 +2,7 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/tammersaleh/greenhouse-cli/internal/api"
 	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
@@ -119,93 +116,38 @@ func (c *JobTasksCmd) Run(cli *CLI) error {
 // jobFetch produces the rows for one job id.
 type jobFetch func(ctx context.Context, client *api.Client, input string, jobID int64) ([]any, error)
 
-// runJobInfo is the info-command loop: every input is attempted in order,
-// recoverable failures (bad id, 404, 403) become inline rows and exit 1, and
-// an auth, rate-limit, network, or timeout failure ends the run with a
-// trailer that names it.
+// runJobInfo runs an info command over job ids: 404 is job_not_found and
+// 403 is an inline forbidden row.
 func runJobInfo(cli *CLI, inputs []string, fetch jobFetch) error {
-	client, err := cli.NewClient()
-	if err != nil {
-		return err
-	}
-	ctx, cancel := cli.Context()
-	defer cancel()
-	p := cli.NewPrinter()
-	errCount := 0
-	for _, in := range inputs {
-		rows, err := fetchJob(ctx, client, in, fetch)
-		if err != nil {
-			oErr := classifyJobError(cli, in, err)
-			errCount++
-			if oErr.Code != output.ExitGeneral || oErr.Err == "timeout" {
-				_ = p.PrintMeta(output.Meta{ErrorCount: errCount, Error: oErr.Err})
-				return oErr
-			}
-			if err := p.PrintItem(oErr.AsItem(), "input", "error"); err != nil {
-				return err
-			}
-			continue
-		}
-		for _, row := range rows {
-			if err := p.PrintItem(row, "input", "job_id"); err != nil {
-				return err
-			}
-		}
-	}
-	if err := p.PrintMeta(output.Meta{ErrorCount: errCount}); err != nil {
-		return err
-	}
-	if errCount > 0 {
-		return &output.ExitError{Code: output.ExitGeneral}
-	}
-	return nil
-}
-
-func fetchJob(ctx context.Context, client *api.Client, in string, fetch jobFetch) ([]any, error) {
-	jobID, err := parseJobID(in)
-	if err != nil {
-		return nil, err
-	}
-	return fetch(ctx, client, in, jobID)
+	return runInfo(cli, inputs, infoSpec{
+		parse: parseJobID,
+		fetch: func(ctx context.Context, client *api.Client, in string, id int64) (infoResult, error) {
+			rows, err := fetch(ctx, client, in, id)
+			return infoResult{rows: rows}, err
+		},
+		notFound: func(in, endpoint string) *output.Error { return jobNotFound(in, endpoint) },
+		lead:     []string{"input", "job_id"},
+	})
 }
 
 // parseJobID rejects anything that is not a positive integer before it
 // reaches the network.
 func parseJobID(in string) (int64, error) {
-	id, err := strconv.ParseInt(strings.TrimSpace(in), 10, 64)
-	if err != nil || id <= 0 {
-		return 0, &output.Error{
-			Err:    "invalid_job_id",
-			Detail: fmt.Sprintf("%q is not a numeric job id", in),
-			Hint:   "Pass the hiring plan id from 'greenhouse job list' (the id field).",
-			Input:  in,
-			Code:   output.ExitGeneral,
-		}
+	id, ok := parsePositiveID(in)
+	if !ok {
+		return 0, invalidID("invalid_job_id", in, "job", "Pass the hiring plan id from 'greenhouse job list' (the id field).")
 	}
 	return id, nil
 }
 
-// classifyJobError maps a per-item failure to its output error, with 404 as
-// job_not_found and input echoed on every recoverable error.
-func classifyJobError(cli *CLI, in string, err error) *output.Error {
-	var oErr *output.Error
-	if asOutputError(err, &oErr) {
-		return oErr
+// jobNotFound is the error for a 404 on a job-scoped endpoint.
+func jobNotFound(in, endpoint string) *output.Error {
+	return &output.Error{
+		Err:      "job_not_found",
+		Detail:   fmt.Sprintf("No job '%s' visible to this user", in),
+		Hint:     "Check the id against 'greenhouse job list --status all'.",
+		Input:    in,
+		Endpoint: endpoint,
+		Code:     output.ExitGeneral,
 	}
-	var nf *api.NotFoundError
-	if errors.As(err, &nf) {
-		return &output.Error{
-			Err:      "job_not_found",
-			Detail:   fmt.Sprintf("No job '%s' visible to this user", in),
-			Hint:     "Check the id against 'greenhouse job list --status all'.",
-			Input:    in,
-			Endpoint: nf.Endpoint,
-			Code:     output.ExitGeneral,
-		}
-	}
-	oErr = cli.ClassifyError(err)
-	if oErr.Code == output.ExitGeneral {
-		oErr.Input = in
-	}
-	return oErr
 }
