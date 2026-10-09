@@ -227,15 +227,19 @@ func TestApplicationResolverFailures(t *testing.T) {
 		http.Redirect(w, r, "/dashboard", http.StatusFound)
 	})
 	// 2004 is not registered: 404.
-	rows, _, err := run(t, f, "", "application", "get", "abc", "2002", "2001", "2003", "2004")
+	// 2005 answers 500, which is what the live tenant does for an unknown id.
+	f.handle("/applications/2005", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "<html>We're sorry, but something went wrong.</html>", http.StatusInternalServerError)
+	})
+	rows, _, err := run(t, f, "", "application", "get", "abc", "2002", "2001", "2003", "2004", "2005")
 	wantExit(t, err, output.ExitGeneral, "")
-	if len(rows) != 6 {
+	if len(rows) != 7 {
 		t.Fatalf("rows: %v", rows)
 	}
 	if rows[0]["error"] != "invalid_application_id" || rows[0]["input"] != "abc" {
 		t.Errorf("row 0: %v", rows[0])
 	}
-	for i, in := range map[int]string{1: "2002", 3: "2003", 4: "2004"} {
+	for i, in := range map[int]string{1: "2002", 3: "2003", 4: "2004", 5: "2005"} {
 		if rows[i]["error"] != "application_not_found" || rows[i]["input"] != in {
 			t.Errorf("row %d: %v", i, rows[i])
 		}
@@ -243,11 +247,33 @@ func TestApplicationResolverFailures(t *testing.T) {
 	if rows[2]["application_id"] != float64(2001) || rows[2]["error"] != nil {
 		t.Errorf("row 2: %v", rows[2])
 	}
-	if m := meta(t, rows); m["error_count"] != float64(4) || m["error"] != nil {
+	if m := meta(t, rows); m["error_count"] != float64(5) || m["error"] != nil {
 		t.Fatalf("meta: %v", m)
 	}
 	if f.count("/applications/abc") != 0 {
 		t.Fatal("non-numeric input must not reach the network")
+	}
+	if f.count("/applications/2005") != 1 {
+		t.Fatalf("a resolver 500 must not be retried, got %d requests", f.count("/applications/2005"))
+	}
+}
+
+func TestApplicationResolverGatewayErrorIsHTTPError(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	// A 502 is retried; when the budget runs out it is a transport failure,
+	// not evidence that the application is missing.
+	f.handle("/applications/2006", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "bad gateway", http.StatusBadGateway)
+	})
+	rows, _, err := run(t, f, "", "application", "get", "2006")
+	wantExit(t, err, output.ExitGeneral, "")
+	if rows[0]["error"] != "http_error" || rows[0]["input"] != "2006" {
+		t.Fatalf("row: %v", rows[0])
+	}
+	if f.count("/applications/2006") != 3 {
+		t.Fatalf("502 must use the retry budget, got %d requests", f.count("/applications/2006"))
 	}
 }
 

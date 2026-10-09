@@ -178,10 +178,7 @@ func (c *Client) Get(ctx context.Context, path string, mode Mode) (*Response, er
 			return nil, &ForbiddenError{Endpoint: endpoint}
 		case resp.Status == http.StatusNotFound:
 			return nil, &NotFoundError{Endpoint: endpoint}
-		case resp.Status == http.StatusTooManyRequests,
-			resp.Status == http.StatusBadGateway,
-			resp.Status == http.StatusServiceUnavailable,
-			resp.Status == http.StatusGatewayTimeout:
+		case RetryableStatus(resp.Status):
 			lastErr = &retryable{status: resp.Status, retryAfter: retryAfterFrom(resp.Header)}
 			continue
 		case resp.Status >= 400:
@@ -195,6 +192,17 @@ func (c *Client) Get(ctx context.Context, path string, mode Mode) (*Response, er
 		return nil, &HTTPError{Status: rs.status, Endpoint: endpoint}
 	}
 	return nil, &RateLimitError{Endpoint: endpoint, Attempts: c.maxAttempts, Err: lastErr}
+}
+
+// RetryableStatus reports whether Get retries status instead of returning
+// it. An HTTPError carrying one of these statuses means the retry budget
+// ran out, not that the server rejected the request outright.
+func RetryableStatus(status int) bool {
+	switch status {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
 }
 
 func (c *Client) do(ctx context.Context, path string, mode Mode) (*Response, error) {

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/tammersaleh/greenhouse-cli/internal/api"
@@ -161,11 +162,19 @@ func runApplicationInfo(cli *CLI, inputs []string, fetch applicationFetch) error
 
 // resolveApplication reads the person id from GET /applications/<app>,
 // which answers 302 Location: /people/<person>?application_id=<app> for any
-// application the user can see. Anything else is application_not_found.
+// application the user can see. Anything else is application_not_found:
+// the live tenant answers 500, not 404, for an id that does not exist.
+// Auth and forbidden errors pass through, as does an exhausted retry
+// budget on 429/502/503/504, which says nothing about the application.
 func resolveApplication(ctx context.Context, client *api.Client, in string, app int64) (int64, error) {
 	path := greenhouse.ApplicationResolvePath(app)
 	resp, err := client.Get(ctx, path, api.ModeHTML)
 	if err != nil {
+		var nf *api.NotFoundError
+		var he *api.HTTPError
+		if errors.As(err, &nf) || (errors.As(err, &he) && !api.RetryableStatus(he.Status)) {
+			return 0, applicationNotFound(in, path)
+		}
 		return 0, err
 	}
 	if resp.Status/100 != 3 {
