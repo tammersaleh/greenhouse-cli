@@ -204,4 +204,3 @@ func first(root *html.Node, match func(*html.Node) bool) *html.Node {
 	}
 	return nil
 }
-

@@ -1,8 +1,11 @@
 package greenhouse
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // Output rows. Field order follows SPEC.md; the printer sorts keys after the
@@ -150,4 +153,111 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+// CandidateRow is one candidate list row.
+type CandidateRow struct {
+	JobID               int64  `json:"job_id"`
+	PersonID            int64  `json:"person_id"`
+	ApplicationID       int64  `json:"application_id"`
+	Name                string `json:"name"`
+	Company             string `json:"company"`
+	Stage               string `json:"stage"`
+	StatusText          string `json:"status_text"`
+	Job                 string `json:"job,omitempty"`
+	InterviewKitPending bool   `json:"interview_kit_pending"`
+}
+
+// NewCandidateRows maps parsed table rows to output rows.
+func NewCandidateRows(jobID int64, cs []Candidate) []CandidateRow {
+	rows := make([]CandidateRow, 0, len(cs))
+	for _, c := range cs {
+		rows = append(rows, CandidateRow{
+			JobID: jobID, PersonID: c.PersonID, ApplicationID: c.ApplicationID, Name: c.Name,
+			Company: c.Company, Stage: c.Stage, StatusText: c.StatusText, Job: c.Job,
+			InterviewKitPending: c.InterviewKitPending,
+		})
+	}
+	return rows
+}
+
+// ReviewRow is one review queue row. Fields after ApplicationID are
+// optional: they are emitted when the props entry carries them.
+type ReviewRow struct {
+	JobID         int64  `json:"job_id"`
+	ReviewType    string `json:"review_type"`
+	ApplicationID int64  `json:"application_id"`
+	PersonID      *int64 `json:"person_id,omitempty"`
+	Name          string `json:"name,omitempty"`
+	AppliedAt     string `json:"applied_at,omitempty"`
+	Source        string `json:"source,omitempty"`
+	Position      int    `json:"position"`
+	Total         int    `json:"total"`
+}
+
+// NewReviewRows maps the Wrapper props to rows. application_id is the last
+// path segment of each entry's url (falling back to a numeric id field);
+// an entry with neither is a ParseError. Optional fields are read by name:
+// person_id; name, candidate_name, or full_name; applied_date or
+// applied_at; source as a string or an object's display or name.
+func NewReviewRows(jobID int64, reviewType string, props *ReviewWrapperProps) ([]ReviewRow, error) {
+	rows := make([]ReviewRow, 0, len(props.Applications))
+	for i, app := range props.Applications {
+		appID, ok := applicationIDOf(app)
+		if !ok {
+			return nil, &ParseError{What: fmt.Sprintf("%s applications[%d] has no url with a numeric application id", ReviewWrapperClass, i)}
+		}
+		row := ReviewRow{
+			JobID: jobID, ReviewType: reviewType, ApplicationID: appID,
+			Position: i + 1, Total: props.TotalApplicationsWithFilter,
+		}
+		if v, ok := numberOf(app["person_id"]); ok {
+			row.PersonID = &v
+		}
+		row.Name = firstString(app, "name", "candidate_name", "full_name")
+		row.AppliedAt = firstString(app, "applied_date", "applied_at")
+		switch s := app["source"].(type) {
+		case string:
+			row.Source = s
+		case map[string]any:
+			row.Source = firstString(s, "display", "name")
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+func applicationIDOf(app map[string]any) (int64, bool) {
+	if u, _ := app["url"].(string); u != "" {
+		if parsed, err := url.Parse(u); err == nil {
+			p := strings.TrimRight(parsed.Path, "/")
+			if id, err := strconv.ParseInt(p[strings.LastIndex(p, "/")+1:], 10, 64); err == nil {
+				return id, true
+			}
+		}
+	}
+	return numberOf(app["id"])
+}
+
+func numberOf(v any) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int64(n), true
+	case json.Number:
+		i, err := n.Int64()
+		return i, err == nil
+	case string:
+		i, err := strconv.ParseInt(n, 10, 64)
+		return i, err == nil
+	}
+	return 0, false
+}
+
+func firstString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
 }

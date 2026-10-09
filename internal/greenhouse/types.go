@@ -98,3 +98,15 @@ type Form struct {
 	StageName string `json:"stage_name"`
 	Count     int    `json:"count"`
 }
+
+// ReviewWrapperClass is the react-rails component carrying the review queue.
+const ReviewWrapperClass = "ApplicationReview.Wrapper"
+
+// ReviewWrapperProps is the subset of ApplicationReview.Wrapper props the CLI
+// reads. Each application entry is kept raw: during discovery only url was
+// confirmed, and the row reader picks optional fields by name.
+type ReviewWrapperProps struct {
+	Applications                 []map[string]any `json:"applications"`
+	TotalApplicationsWithFilter  int              `json:"totalApplicationsWithFilter"`
+	TotalApplicationsWithoutFilt int              `json:"totalApplicationsWithoutFilter"`
+}
