@@ -1,6 +1,6 @@
 ---
 name: greenhouse-cli
-description: "Read the Greenhouse hiring pipeline: jobs, per-stage counts, candidates per stage, the HM review queue, and application detail (scorecards, interviews, activity). Load this BEFORE running any `greenhouse` command - the CLI has its own grammar (`greenhouse job pipeline <job>`, `greenhouse candidate list --job <id>`), not Greenhouse URL paths."
+description: "Read Tammer's Greenhouse hiring pipeline: his reqs, candidates per stage, the HM review queue, and per-application detail (contact, stages, scorecards, interviews, activity). Load this BEFORE running any `greenhouse` command - the CLI has its own grammar (`greenhouse job pipeline <job>`, `greenhouse candidate list --job <id>`), not Greenhouse URL paths. Reach for it on any question about who is in a req, what stage they are in, what is waiting on Tammer, or what happened with a candidate."
 argument-hint: ""
 allowed-tools:
   - Bash(greenhouse *)
@@ -9,33 +9,109 @@ allowed-tools:
 # Greenhouse CLI
 
 Read-only CLI over Greenhouse's internal web-app API, authenticated with
-Tammer's Chrome session. JSONL output: one JSON object per line, then a
-`_meta` trailer, always present: `{"_meta":{"has_more":false}}`. A trailer
-carrying an `error` field means the rows above it are incomplete. Fatal
-errors are one JSON object on stderr with `error`, `detail`, and `hint`.
+Tammer's Chrome session, so it sees exactly what his login sees. It never
+writes: no advancing, rejecting, feedback, notes, tags, or following.
 
-Requires the `greenhouse` binary on PATH and a stored session. On
-`error: not_authed` (exit 2), tell the user to sign in to Greenhouse in
-Chrome and run `greenhouse auth login --chrome` in their own terminal; it
-prompts for the macOS keychain and must not be run by an agent.
+## Auth
+
+`greenhouse auth status` validates the stored session over the network and
+prints `{user_id, auth_method, saved_at, path, source}`. Exit 2 with
+`error: not_authed` means the session is dead. Tammer must then sign in to
+Greenhouse in Chrome and run `greenhouse auth login --chrome` himself (macOS
+keychain prompt; he has to be present) or `pbpaste | greenhouse auth login
+--stdin` with a `Cookie:` header value. `GREENHOUSE_COOKIE` overrides the
+stored file. Never print, log, or store the cookie.
+
+## Output
+
+JSONL on stdout, one object per line, then a `_meta` trailer, always
+present: `{"_meta":{"has_more":false}}`. List commands add `next_cursor`.
+Info commands (`job pipeline`, `job tasks`, every `application` verb) take
+one or more ids, echo each as `input`, and report a bad id inline
+(`{"input":"1","error":"job_not_found",...}`) with `_meta.error_count`.
+Fatal errors are one JSON object on stderr with `error`, `detail`, `hint`.
+A trailer carrying `error` means the rows above it are incomplete; never
+read a rate limit or auth failure as "no results".
+
+Exit codes: `0` success, `1` general or partial failure (including
+`forbidden` and `parse_error`), `2` auth, `3` rate limited after retries,
+`4` network.
+
+Global flags: `--fields a,b,c` projects rows (a missing field is `null`;
+`input` and `error` always survive); `--cursor N` and `--all` page list
+commands (`--cursor` is a 1-based page number); `--limit` is rejected with
+`invalid_flags` on `job list` and `candidate list` because Greenhouse serves
+fixed pages; `--quiet`; `--timeout 2m`; `--trace` writes per-request
+diagnostics to stderr (paths, status, latency; never cookies, bodies, or
+names).
 
 ## Commands
 
-Only `auth` and `version` are implemented so far. The target surface is in
-`SPEC.md`; this file fills in as commands land.
+Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
+`candidate list`, and `review list`.
 
-### auth
+| Task | Command | Row |
+|---|---|---|
+| My jobs | `greenhouse job list [--status open\|closed\|all\|draft] [--all]` | `id`, `name`, `requisition_id`, `department`, `location`, `active_candidates`, `new_candidates`, `days_open`, `is_template`, `approval_pending`, `following`, `job_tags`, `role_tags` |
+| Count per stage | `greenhouse job pipeline 4563558006` | `input`, `job_id`, `stage`, `order`, `count`, `reviewable`, `review_permitted`, `interview_stage_id` (reviewable stages only) |
+| What is waiting on the job | `greenhouse job tasks 4563558006` | `input`, `job_id`, `application_review_count`, `hiring_manager_review_count`, `needs_decision_all`, `needs_decision_mine`, `needs_interview_all`, `needs_interview_mine`, `interviews_today`, `scorecards_due`, `forms_to_send`, `forms`, `take_home_to_send`, `take_home_to_grade`, `offers_count`, `alerts_count` |
+| Candidates on a job | `greenhouse candidate list --job 4563558006 [--stage "Onsite"] [--status active\|rejected\|hired] [--cursor 2] [--all]` | `job_id`, `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, `status_text` |
+| Review queue | `greenhouse review list --job 4563558006 [--stage application_review\|hiring_manager_review]` | `job_id`, `review_type`, `application_id`, `person_id`, `position`, `total` |
+| Candidate and application detail | `greenhouse application get <app>...` | `input`, `application_id`, `person_id`, `job_id`, `job_name`, `job_location`, `applied_at`, `applied_at_iso`, `name`, `first_name`, `last_name`, `preferred_name`, `pronouns`, `emails`, `phones`, `addresses`, `location`, `company`, `title`, `employment`, `education`, `websites`, `source`, `is_referral`, `is_internal`, `is_agency`, `is_private`, `tags`, `followed`, `current_stage`, `current_stage_id`, `has_resume`, `custom_fields` |
+| Stage history | `greenhouse application stages <app>...` | `input`, `application_id`, `stage_id`, `interview_stage_id`, `stage`, `order`, `is_current`, `app_reviewable`, `entered_at`, `exited_at`, `days_in_stage`, `task_count`, `tasks` (`[{type, status, name, action_time}]`) |
+| Interviews, scheduled or not | `greenhouse application interviews <app>...` | `input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview`, `interview_id`, `interview_step_id`, `status`, `scheduled_at`, `ends_at`, `location`, `video_provider`, `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]`), `scorecard_submitted`, `take_home_test`, `scorecard_only`, `priority` |
+| Submitted scorecards | `greenhouse application scorecards <app>...` | `input`, `application_id`, `scorecard_id`, `interview`, `interviewer`, `submitted_at`, `overall_recommendation`, `edited`, `body`, `body_text`, `attributes`, `questions` |
+| Activity feed | `greenhouse application activity <app>...` | `input`, `application_id`, `activity_id`, `kind` (`activity`, `email`, `interview`, `note`), `author`, `created_at`, `subject`, `visibility`, `email_from`, `email_to`, `email_cc`, `body`, `body_text` |
 
-```bash
-greenhouse auth status    # validates the stored session over the network
-greenhouse auth logout
-```
+`candidate list` defaults to `--status active`, 30 rows per page.
+`review list` defaults to both queues in one run. `application` verbs
+resolve `person_id` from the application id themselves; pass only
+application ids.
 
-`auth status` prints `{user_id, auth_method, saved_at, path, source}` and
-exits 2 with `not_authed` when the session is dead or nothing is stored.
-`auth login` is for the user to run themselves (see above); never run
-`--chrome` from an agent.
+## Recipes
 
-Global flags: `--fields a,b,c` projects rows (a missing field comes back as
-`null`); `--quiet`; `--timeout 2m`; `--trace` writes per-request diagnostics
-to stderr.
+What is in my review queue: `greenhouse review list --job <job>` gives only
+ids and queue position, so follow with `greenhouse application get <app>...`
+over the `application_id`s for names, source, and `applied_at`.
+
+Who is in stage X: `greenhouse candidate list --job <job> --stage "<Stage
+Name>" --all`. The name must match the stage display name from
+`job pipeline` exactly.
+
+What happened with this candidate: `greenhouse application activity <app>`
+(read `body_text`, filter on `kind`) plus `greenhouse application scorecards
+<app>` for `overall_recommendation` and `body_text`. `application stages`
+gives the dates in and out of each stage.
+
+What is scheduled: `greenhouse application interviews <app>` and filter on
+`status` and `scheduled_at`. `scheduled_at` can be null while `status` is
+`COMPLETE` for scorecard-only interviews (`scorecard_only: true`).
+
+## Gotchas
+
+- `--stage` on `candidate list` is the display name, and the filter is
+  server-side. `review list --stage` is the review type, not a name.
+- Rejected and hired rows from `candidate list` put the status and date in
+  `status_text` ("Rejected Sep 30, 2026") and the stage they left from in
+  `stage`. Nothing parses the date out.
+- Three stage ids. `interview_stage_id` is the job's stage definition (the
+  one `job pipeline` and `candidate list` carry). `stage_id` is this
+  application's instance of that stage. `interview_step_id` is one
+  interview within a stage. Join on `interview_stage_id` across commands.
+- Resume and attachment URLs are never emitted; `has_resume` is the only
+  signal. Join URLs for video calls are stripped too.
+- `job list` fits on one page in practice; `--all` is harmless.
+- `review list` `total` is the count of entries in that queue, computed
+  client-side. Greenhouse's own totals on the page are wrong.
+- `application activity` sets `has_more: true` on the trailer when the feed
+  continues, with no `next_cursor`; there is no way to page it yet.
+- `activity` and `scorecards` bodies are HTML in `body`; read `body_text`.
+- A 403 is an inline `forbidden` row on `job` commands and fatal on
+  `application` commands.
+
+## Privacy
+
+Every row past `job list` is personnel data. Never paste candidate names,
+emails, phones, addresses, notes, scorecard text, or activity bodies into a
+repo, test fixture, doc, commit message, or Slack message. Summaries go in
+the brain repo only where its CLAUDE.md allows. Numeric ids are fine.
