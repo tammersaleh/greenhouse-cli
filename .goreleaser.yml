@@ -1,0 +1,31 @@
+version: 2
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: greenhouse
+    main: ./cmd/greenhouse
+    binary: greenhouse
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X github.com/tammersaleh/greenhouse-cli/cmd.Version={{.Version}}
+
+archives:
+  - formats: [tar.gz]
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+
+checksum:
+  name_template: "checksums.txt"
+
+release:
+  mode: append
+
+# No homebrew_casks block, by decision: this repo is private, so a cask with
+# prebuilt assets cannot be downloaded from the public tap. Distribution is a
+# source-build formula bumped by the release workflow. See CLAUDE.md.
