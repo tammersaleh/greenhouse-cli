@@ -6,7 +6,7 @@ Agent-first CLI for reading Greenhouse Recruiting as the logged-in user. The bin
 
 ## Status
 
-Scaffolded 2026-10-09: `version`, output package, mise/lint/goreleaser/release-please, SPEC.md. Landed 2026-10-09: `internal/api` (client, retries, tracer), `internal/auth` (credentials file, Chrome reader), `internal/greenhouse` js-metadata extractor, `auth login|status|logout`, `job list|pipeline|tasks`. Next: `candidate list`, `review list`, then the `application` commands in SPEC.md order.
+Scaffolded 2026-10-09: `version`, output package, mise/lint/goreleaser/release-please, SPEC.md. Landed 2026-10-09: `internal/api` (client, retries, tracer), `internal/auth` (credentials file, Chrome reader), `internal/greenhouse` js-metadata extractor, `auth login|status|logout`, `job list|pipeline|tasks`, react-props and candidate-table parsers, `candidate list`, `review list`. Next: the `application` commands in SPEC.md order.
 
 ## Greenhouse API notes
 
@@ -49,10 +49,12 @@ Candidate lists (HTML table, 30 rows per page, `?page=N`, pagination links `<a a
 - `GET /people?stage_status_id=<status>&sort_by=last_activity&sort_order=desc[&hiring_plan_id=...][&page=N]` (cross-job)
 - Row: `<tr class="basic-info clickable candidate">`; `td.person-info-column a[href="/people/<person>?application_id=<app>&src=search"]` gives person id, application id, name; `p.title` is the current company; `td.job-info-column div.status a` is "<Stage> · <status text>"; `p.job` is the job name on cross-job lists; `a.submit-feedback-link` with `modal_path=.../submit_feedback_options` appears when an interview kit is pending. XHR headers do not change the response: it is HTML either way.
 - Tenant status ids are in SPEC.md "Tenant constants".
+- Parser decisions (2026-10-09, from fixtures, not yet confirmed live): the table is recognized by any cell with class `person-info-column` inside a `<table>`, so an empty stage must still render the header row or it reads as `parse_error`; rows are `tr` with class `candidate`; the status anchor is split on the first `·` (U+00B7) with whitespace and `&nbsp;` trimmed; a candidate row whose person link lacks numeric `/people/<id>` and `application_id` is `parse_error`; pagination links `a[aria-label="Page N"]` are collected from the whole page and `has_more` is "some link names a page greater than the current one".
 
 Application review queue
 
 - `GET /applications/review/app_review?hiring_plan_id=<job>[&interview_stage_id=<stage>]` -> HTML; props of `ApplicationReview.Wrapper`: `hiring_plan`, `reviewable_stages`, `applications:[{url:/applications/review/app_review/<app>, ...}]`, `current_application` (full: `transfer_modal_path`, `resume`, `advance_url`, `reject_url`, `skip_url`, `candidate_profile_url`, ...), `totalApplicationsWithFilter`, `totalApplicationsWithoutFilter`, `isFilteredView`, `appReviewSessionId`.
+- `review list` reads `applications[]` from the Wrapper props as raw objects. Only `url` was confirmed during discovery; the optional row fields are picked by name and need live confirmation: `person_id`; `name`, `candidate_name`, or `full_name`; `applied_date` or `applied_at`; `source` as a string or an object's `display` or `name`. Each entry's `application_id` is the last path segment of `url` (fallback: a numeric `id`). `reviewPath` from `pipeline_tasks` is requested with its own query string, never rebuilt.
 - `GET /applications/review/app_review/<app>` -> JSON `{app:{id, person_id, applied_date, job_post:{title, url}, socials, websites, source, from_agency, resume, ...paths}}` for an application in a reviewable stage; `{"skip":true}` for any other application. Not a general resolver.
 - `GET /applications/review/app_review/<app>/history` -> `{allApplicationsCount, activeApplications, previousApplications, candidateProfileUrl, showSeeAllLink}` (works for any application).
 - `GET /applications/review/app_review/<job>/preload` -> `[]`.
@@ -213,13 +215,15 @@ cmd/
   greenhouse/    # main
   job.go         # job list|pipeline|tasks; runJobInfo is the info-command loop (inline errors, fatal trailer)
   paginate.go    # streamPages for page-numbered lists, parseCursor
-  (to add) candidate.go, review.go, application.go
+  candidate.go   # candidate list (HTML table pages, has_more from links); jobNotFoundOr maps 404 on job-scoped endpoints
+  review.go      # review list: pipeline_tasks reviewableStages -> reviewPath -> ApplicationReview.Wrapper props
+  (to add) application.go
 internal/
   output/        # Printer (JSONL, --fields, epoch enrichment), Meta, Error (copied from lattice-cli)
   api/           # Client (Get/GetJSON/GetHTML, ModeJSON|ModeHTML), typed errors + ClassifyError, tracer
   auth/          # credentials.json, GREENHOUSE_COOKIE override, ChromeSessions (every profile, caller validates)
   greenhouse/    # metadata.go (JSMetadata, UserID, ParseError), status_ids.go, endpoints.go, types.go, rows.go, testdata/
-                 # (to add) react_props.go, candidate_table.go
+                 # react_props.go (ReactProps), candidate_table.go (ParseCandidateTable, HasPageAfter)
 skills/greenhouse-cli/SKILL.md
 ```
 

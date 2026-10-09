@@ -52,11 +52,28 @@ greenhouse job tasks 4563558006 4563559006
 
 `job list` takes `--status open|closed|all|draft` (default `open`). Greenhouse serves fixed pages, so `--limit` is rejected; `--all` walks every page. `job pipeline` and `job tasks` take one or more job ids, echo each as `input`, and report an unknown id inline as `job_not_found` (exit 1, `_meta.error_count`). Reviewable stages carry `interview_stage_id`.
 
+### Candidates
+
+```bash
+greenhouse candidate list --job 4563558006                      # active candidates, first page
+greenhouse candidate list --job 4563558006 --stage "Offer" --all
+greenhouse candidate list --job 4563558006 --status rejected --cursor 2
+```
+
+Greenhouse renders the candidate table 30 rows per page, so `--limit` is rejected. `--cursor N` is the page number, `--all` walks pages, and `has_more` comes from the page's pagination links. `--stage` is the stage display name exactly as Greenhouse shows it. Rows carry `person_id`, `application_id`, `name`, `company`, `stage`, `status_text`, and `interview_kit_pending`.
+
+### Review queue
+
+```bash
+greenhouse review list --job 4563558006
+greenhouse review list --job 4563558006 --stage hiring_manager_review
+```
+
+One row per application waiting in the job's review queues (`application_review`, `hiring_manager_review`, both by default), with `position` and `total`. An entry Greenhouse serves with only a URL yields `application_id` and `position`; `application get` fills in the rest.
+
 ### Coming next
 
 ```bash
-greenhouse candidate list --job 4563558006 --stage "Hiring Manager Interview"
-greenhouse review list --job 4563558006
 greenhouse application get 54368141006
 greenhouse application scorecards 54368141006
 ```
