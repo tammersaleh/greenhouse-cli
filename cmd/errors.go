@@ -3,10 +3,15 @@ package cmd
 import (
 	"errors"
 
+	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
 	"github.com/tammersaleh/greenhouse-cli/internal/output"
 )
 
 func asOutputError(err error, target **output.Error) bool {
+	return errors.As(err, target)
+}
+
+func asParseError(err error, target **greenhouse.ParseError) bool {
 	return errors.As(err, target)
 }
 

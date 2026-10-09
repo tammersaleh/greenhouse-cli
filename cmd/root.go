@@ -5,9 +5,13 @@ import (
 	"context"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 	"time"
 
+	"github.com/tammersaleh/greenhouse-cli/internal/api"
+	"github.com/tammersaleh/greenhouse-cli/internal/auth"
+	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
 	"github.com/tammersaleh/greenhouse-cli/internal/output"
 )
 
@@ -24,13 +28,20 @@ type CLI struct {
 	err             io.Writer
 	in              io.Reader
 	credentialsPath string
+	chromeDir       string
+	retryAttempts   int
+	retryBaseDelay  time.Duration
 
+	Auth    AuthCmd    `cmd:"" help:"Manage the Greenhouse session."`
 	Version VersionCmd `cmd:"" help:"Show version."`
 }
 
-// Context returns a context honoring --timeout.
+// Context returns a context honoring --timeout and --trace.
 func (c *CLI) Context() (context.Context, context.CancelFunc) {
 	ctx := context.Background()
+	if c.Trace {
+		ctx = api.WithTracer(ctx, api.NewJSONLinesTracer(c.stderr()))
+	}
 	if c.Timeout > 0 {
 		return context.WithTimeout(ctx, c.Timeout)
 	}
@@ -68,6 +79,14 @@ func (c *CLI) SetInput(in io.Reader) { c.in = in }
 // SetCredentialsPath overrides the credentials file for tests.
 func (c *CLI) SetCredentialsPath(p string) { c.credentialsPath = p }
 
+// SetChromeDir overrides Chrome's user data dir for tests.
+func (c *CLI) SetChromeDir(p string) { c.chromeDir = p }
+
+// SetRetry overrides the retry budget and first backoff for tests.
+func (c *CLI) SetRetry(attempts int, baseDelay time.Duration) {
+	c.retryAttempts, c.retryBaseDelay = attempts, baseDelay
+}
+
 // ParsedFields splits --fields.
 func (c *CLI) ParsedFields() []string {
 	if c.Fields == "" {
@@ -87,11 +106,78 @@ func (c *CLI) NewPrinter() *output.Printer {
 	return &output.Printer{Out: c.stdout(), Err: c.stderr(), Quiet: c.Quiet, Fields: c.ParsedFields()}
 }
 
+func (c *CLI) credsPath() (string, error) {
+	if c.credentialsPath != "" {
+		return c.credentialsPath, nil
+	}
+	return auth.DefaultPath()
+}
+
+// resolveCredentials returns the stored session (or the GREENHOUSE_COOKIE
+// override) as a not_authed error when there is none.
+func (c *CLI) resolveCredentials() (string, *auth.Credentials, auth.Source, error) {
+	path, err := c.credsPath()
+	if err != nil {
+		return "", nil, "", err
+	}
+	creds, source, err := auth.Resolve(path)
+	if err != nil {
+		return "", nil, "", &output.Error{
+			Err:    "not_authed",
+			Detail: err.Error(),
+			Hint:   "Run 'greenhouse auth login --chrome' (or --stdin), or set " + auth.EnvCookie,
+			Code:   output.ExitAuth,
+		}
+	}
+	// A session is bound to the host it was captured for; never send it
+	// elsewhere.
+	if source == auth.SourceFile && normalizeHost(creds.Host) != normalizeHost(c.APIURL) {
+		return "", nil, "", &output.Error{
+			Err:    "not_authed",
+			Detail: "the stored session was saved for " + creds.Host + ", not " + c.APIURL,
+			Hint:   "Run 'greenhouse auth login --chrome' with the same --api-url, or set " + auth.EnvCookie,
+			Code:   output.ExitAuth,
+		}
+	}
+	return path, creds, source, nil
+}
+
+func normalizeHost(u string) string {
+	return strings.TrimRight(strings.ToLower(u), "/")
+}
+
+// newClient builds a transport for one session cookie.
+func (c *CLI) newClient(sessionID string) *api.Client {
+	opts := []api.Option{api.WithVersion(resolveVersion(Version, debug.ReadBuildInfo))}
+	if c.retryAttempts > 0 {
+		opts = append(opts, api.WithRetry(c.retryAttempts, c.retryBaseDelay))
+	}
+	return api.New(c.APIURL, sessionID, opts...)
+}
+
+// NewClient resolves the session and builds a client for it.
+func (c *CLI) NewClient() (*api.Client, error) {
+	_, creds, _, err := c.resolveCredentials()
+	if err != nil {
+		return nil, err
+	}
+	return c.newClient(creds.SessionID()), nil
+}
+
 // ClassifyError maps an error to the documented exit code.
 func (c *CLI) ClassifyError(err error) *output.Error {
 	var oErr *output.Error
 	if asOutputError(err, &oErr) {
 		return oErr
 	}
-	return &output.Error{Err: "general_error", Detail: err.Error(), Code: output.ExitGeneral}
+	var pe *greenhouse.ParseError
+	if asParseError(err, &pe) {
+		return &output.Error{
+			Err:    "parse_error",
+			Detail: pe.Error(),
+			Hint:   "The page lacked the markup Greenhouse served during discovery. Rerun with --trace; the endpoint may have changed.",
+			Code:   output.ExitGeneral,
+		}
+	}
+	return api.ClassifyError(err)
 }

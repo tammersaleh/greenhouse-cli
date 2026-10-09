@@ -1,0 +1,255 @@
+package cmd
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/alecthomas/kong"
+	"github.com/tammersaleh/greenhouse-cli/internal/auth"
+	"github.com/tammersaleh/greenhouse-cli/internal/output"
+)
+
+// testUserID is the synthetic Greenhouse.userId the fake dashboard serves.
+const testUserID int64 = 4321709006
+
+// seenRequest is what the fake server saw.
+type seenRequest struct {
+	Method    string
+	Path      string
+	Query     url.Values
+	Cookie    string
+	Accept    string
+	XHR       string
+	UserAgent string
+}
+
+// fakeGreenhouse is an httptest server dispatching on path. sessions maps
+// a live _session_id to the user id its dashboard reports; any other cookie
+// gets the Devise sign-in redirect.
+type fakeGreenhouse struct {
+	t        *testing.T
+	srv      *httptest.Server
+	mu       sync.Mutex
+	handlers map[string]http.HandlerFunc
+	requests []seenRequest
+	sessions map[string]int64
+}
+
+func newFakeGreenhouse(t *testing.T) *fakeGreenhouse {
+	t.Helper()
+	f := &fakeGreenhouse{t: t, handlers: map[string]http.HandlerFunc{}, sessions: map[string]int64{"live-session": testUserID}}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.requests = append(f.requests, seenRequest{
+			Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(),
+			Cookie: r.Header.Get("Cookie"), Accept: r.Header.Get("Accept"),
+			XHR: r.Header.Get("X-Requested-With"), UserAgent: r.Header.Get("User-Agent"),
+		})
+		h, ok := f.handlers[r.URL.Path]
+		f.mu.Unlock()
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		h(w, r)
+	}))
+	t.Cleanup(f.srv.Close)
+	f.handlers["/dashboard"] = f.dashboard
+	return f
+}
+
+// handle replaces the handler for path.
+func (f *fakeGreenhouse) handle(path string, h http.HandlerFunc) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.handlers[path] = h
+}
+
+// sessionOf reads _session_id from the request's Cookie header.
+func sessionOf(r *http.Request) string {
+	c, err := r.Cookie(auth.SessionCookie)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+// dashboard serves the js-metadata page for a live session and the sign-in
+// redirect otherwise, like Devise.
+func (f *fakeGreenhouse) dashboard(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	uid, ok := f.sessions[sessionOf(r)]
+	f.mu.Unlock()
+	if !ok {
+		http.Redirect(w, r, "/users/sign_in", http.StatusFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprintf(w, `<!DOCTYPE html><html><head><title>Dashboard</title>
+<script class="js-metadata" data-key="Greenhouse.userId" data-value="%d"></script>
+</head><body><div id="app"></div></body></html>`, uid)
+}
+
+func (f *fakeGreenhouse) count(path string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, r := range f.requests {
+		if r.Path == path {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fakeGreenhouse) last() seenRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.requests) == 0 {
+		f.t.Fatal("no requests")
+	}
+	return f.requests[len(f.requests)-1]
+}
+
+// isolate clears every GREENHOUSE_* variable and points HOME and
+// XDG_CONFIG_HOME at a temp dir so no test can read or write the real
+// credentials file. It returns the credentials path under that dir.
+func isolate(t *testing.T) string {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "GREENHOUSE_") {
+			t.Setenv(k, "")
+			_ = os.Unsetenv(k)
+		}
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	path, err := auth.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(path, home) {
+		t.Fatalf("credentials path %s escaped the temp HOME %s", path, home)
+	}
+	return path
+}
+
+// run executes argv against the fake with stdin as input, returning stdout
+// rows, stderr, and the error kong's Run returned. Retries are instant.
+func run(t *testing.T, f *fakeGreenhouse, stdin string, argv ...string) ([]map[string]any, string, error) {
+	t.Helper()
+	var cli CLI
+	parser, err := kong.New(&cli, kong.Name("greenhouse"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kctx, err := parser.Parse(append([]string{"--api-url", f.srv.URL}, argv...))
+	if err != nil {
+		return nil, "", err
+	}
+	var out, errw bytes.Buffer
+	cli.SetOutput(&out, &errw)
+	cli.SetInput(strings.NewReader(stdin))
+	cli.SetRetry(3, 0)
+	cli.SetChromeDir(filepath.Join(os.Getenv("HOME"), "chrome"))
+	runErr := kctx.Run(&cli)
+	var rows []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("non-JSON stdout line %q", line)
+		}
+		rows = append(rows, m)
+	}
+	return rows, errw.String(), runErr
+}
+
+// loggedIn writes a credentials file holding sessionID for the fake's host.
+func loggedIn(t *testing.T, f *fakeGreenhouse, path, sessionID string) {
+	t.Helper()
+	c := &auth.Credentials{Host: f.srv.URL, Cookies: map[string]string{auth.SessionCookie: sessionID}, UserID: testUserID, AuthMethod: "test"}
+	if err := auth.Save(path, c); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeChromeProfile writes a plaintext Cookies database for one profile
+// under the fake Chrome user data dir, holding _session_id for host.
+func writeChromeProfile(t *testing.T, profile, host, sessionID string) {
+	t.Helper()
+	writeChromeCookie(t, profile, host, sessionID, []byte{})
+}
+
+// writeUndecryptableChromeProfile writes a profile whose _session_id is an
+// encrypted blob no password can decrypt (not a whole AES block).
+func writeUndecryptableChromeProfile(t *testing.T, profile, host string) {
+	t.Helper()
+	writeChromeCookie(t, profile, host, "", []byte("v10xxxxx"))
+}
+
+func writeChromeCookie(t *testing.T, profile, host, plain string, encrypted []byte) {
+	t.Helper()
+	path := filepath.Join(os.Getenv("HOME"), "chrome", profile, "Cookies")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, expires_utc INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO cookies VALUES (?,?,?,?,?)`, host, auth.SessionCookie, plain, encrypted, 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func meta(t *testing.T, rows []map[string]any) map[string]any {
+	t.Helper()
+	if len(rows) == 0 {
+		t.Fatal("no output")
+	}
+	m, ok := rows[len(rows)-1]["_meta"].(map[string]any)
+	if !ok {
+		t.Fatalf("last line is not a trailer: %v", rows[len(rows)-1])
+	}
+	return m
+}
+
+func wantExit(t *testing.T, err error, code int, errCode string) *output.Error {
+	t.Helper()
+	var oErr *output.Error
+	if errors.As(err, &oErr) {
+		if oErr.Code != code || (errCode != "" && oErr.Err != errCode) {
+			t.Fatalf("got %+v, want exit %d %s", oErr, code, errCode)
+		}
+		return oErr
+	}
+	var exitErr *output.ExitError
+	if errors.As(err, &exitErr) {
+		if exitErr.Code != code {
+			t.Fatalf("exit %d want %d", exitErr.Code, code)
+		}
+		return nil
+	}
+	t.Fatalf("got %v, want exit %d", err, code)
+	return nil
+}
