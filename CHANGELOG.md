@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.0.0...v1.1.0) (2026-10-09)
+
+
+### Features
+
+* application get, scorecards, stages, interviews, activity ([5175634](https://github.com/tammersaleh/greenhouse-cli/commit/51756343276de559e3be193cb47e21f691884345))
+* decode application detail endpoints into rows ([58e4714](https://github.com/tammersaleh/greenhouse-cli/commit/58e47141a4711384ccac17797e4d073ea43bb44e))
+
+
+### Bug Fixes
+
+* body_text folds whitespace like a renderer, ServerPath keeps escaping ([85c7405](https://github.com/tammersaleh/greenhouse-cli/commit/85c740566e0e19218075cf4bc2495f549b05ccf0))
+* body_text keeps line breaks in plain-text and pre bodies ([847b8c1](https://github.com/tammersaleh/greenhouse-cli/commit/847b8c1e335a626660409b73911a872d4f4c1184))
+
 ## [1.0.0](https://github.com/tammersaleh/greenhouse-cli/compare/v0.4.0...v1.0.0) (2026-10-09)
 
 
