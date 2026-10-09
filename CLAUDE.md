@@ -1,0 +1,217 @@
+# greenhouse-cli
+
+Agent-first CLI for reading Greenhouse Recruiting as the logged-in user. The binary is `greenhouse`; the repository and Go module are `greenhouse-cli` (mirroring `lattice-cli` -> `lattice`, `slack-cli` -> `slack`). Go, Kong, JSONL output, non-interactive and scriptable.
+
+`SPEC.md` is the source of truth for the command surface and output contract. `README.md` is user-facing usage. `skills/greenhouse-cli/SKILL.md` is the agent-facing skill. The sibling repo at `~/src/github.com/tammersaleh/lattice-cli` is the reference implementation for everything below (its `internal/output` is copied here verbatim, its `internal/auth/chrome.go` is the Chrome cookie reader to adapt); when this file is silent, do what it does. The project plan with the discovery narrative lives in the brain repo at `~/brain/cw/projects/greenhouse-cli/plan.md`.
+
+## Status
+
+Scaffolded 2026-10-09: `version`, output package, mise/lint/goreleaser/release-please, SPEC.md. No Greenhouse code yet. Next: `auth`, `internal/api`, then the commands in SPEC.md order.
+
+## Greenhouse API notes
+
+Discovered 2026-10-08 against the live tenant `app6.greenhouse.io` by fetching pages with the Chrome session cookie and reading react-rails props and JS bundles. Nothing here is documented by Greenhouse; re-verify a path when it 404s or changes shape.
+
+### Session
+
+- Rails app (Devise). Unauthenticated or expired session: 302 to `/users/sign_in` (HTML request) or `/users/sign_in.json` (XHR request). A bogus `_session_id` behaves the same. 403 means the session is fine but the user lacks permission. 404 for an id the user cannot see.
+- The only cookie that matters is `_session_id` on `app6.greenhouse.io` (HttpOnly, no stored expiry; a browser session cookie that Chrome keeps across restarts). `cf_clearance` on `.greenhouse.io` is not required and neither is a browser User-Agent (`Go-http-client` answered 200). Everything else in Chrome's jar for the host is analytics.
+- No refresh token, no rotation. Chrome and the CLI hold separate copies of a cookie that address the same server-side session; about 60 CLI requests did not disturb Chrome. Server-side idle timeout is unknown: note the date of every forced re-login in the brain plan.
+- CSRF token is in `<meta name="csrf-token">`; only POSTs need it, so not v1.
+- Cloudflare fronts the host but challenged nothing during discovery. Retry only on 429, 502/503/504, or a body that positively identifies a challenge ("Just a moment..."). Any other HTML from a JSON endpoint is `parse_error` or `not_authed`.
+- Chrome profile holding the session on Tammer's machine: `Profile 1`. Cookie decryption is lattice-cli's `internal/auth/chrome.go` with `_session_id` as the marker cookie and host filter `host_key = 'app6.greenhouse.io'`. There is no expiry to rank profiles by, so validate each over the network.
+- Tammer's Greenhouse user id: `4321709006`, from `<script class="js-metadata" data-key="Greenhouse.userId" data-value="...">` on every page. `auth status` reads it from `/dashboard`.
+
+### Transport
+
+Two kinds of endpoint, both GET with the cookie:
+
+1. JSON endpoints. Send `Accept: application/json, text/javascript, */*; q=0.01` and `X-Requested-With: XMLHttpRequest`. `.json` suffixes and `format=json` mostly 500 or 404; use the exact paths below.
+2. HTML pages carrying react-rails props: `<div data-react-class="X" data-react-props="{html-escaped JSON}">`. Tokenize with `golang.org/x/net/html`, take the attribute value (the tokenizer already decodes entities; do not `html.UnescapeString` again), `json.Unmarshal`. The candidate list is a plain HTML table. Every page also carries `<script class="js-metadata" data-key="Routes.*" data-value="...">` route templates (80 of them) if a path is ever needed that is not listed here.
+
+### Endpoint map (verified 200 unless noted)
+
+Jobs
+
+- `GET /alljobs/list?showing=open|closed|all|draft[&user_filter=all_users][&type_filter=any_role|hiring_manager|recruiter|coordinator|sourcer|following][&page=N]` -> `{status, total_count, jobs:[{id, name, href, requisition_id, department_name, location, active_candidates, active_candidates_path, new_candidates, new_candidates_path, days_open, is_template, approval_pending, following, job_tags, role_tags, follow_path, unfollow_path, can_follow}]}`. `showing` is the status filter (18 open, 2 closed, 20 all for Tammer). The `job_status=`, `type=`, `job_status_filter=`, `per_page=` parameters are ignored. Everything fit on page 1; page 2 returned 0 jobs and a bogus `total_count: 30`. Trust `total_count` only on page 1 and stop on an empty page.
+- `GET /jobs_filter_list` -> `{results:[{id, name, offices, department, requisition_id, is_template}]}`.
+
+Job pipeline (`<job>` = hiring plan id)
+
+- `GET /sdash/<job>/stages_for_pipeline` -> `{status, stages:[{name, count, path, isAppReviewable, appReviewPermitted, appReviewPath}]}`. `appReviewPath` carries `interview_stage_id` for reviewable stages (Application Review `7423550006`, Hiring Manager Review `7423551006` on job 4563558006).
+- `GET /sdash/<job>/pipeline_tasks` -> `{alerts:{alerts, totalCount, viewAllPath}, reviewableStages:{stages:[{count, priority, reviewType: application_review|hiring_manager_review, reviewPath, appReviewPermitted}]}, needsDecision:{allDecisionCount, allDecisionPath, myDecisionCount, myDecisionPath}, formsToSend:{forms:[{name, id, stage_name, count, peoplePath}], count}, needsInterview:{allInterviewCount, allInterviewPath, myInterviewCount, myInterviewPath}, interviewsToday:{count, interviews, viewAllPath}, scorecards:{count, scorecards, allScorecardsPath}, takeHomeTestsToBeSent:{label, count, viewAllPath}, takeHomeTestsToBeGraded:{...}, offers:{...}}`. The `my*` paths carry `recruiter_id=`/`coordinator_id=` set to the current user id.
+- `GET /plans/<job>/openings` -> array of openings with custom fields.
+- `GET /sdash/<job>/application_counts` -> 500 without the widget's parameters; skip.
+
+Candidate lists (HTML table, 30 rows per page, `?page=N`, pagination links `<a aria-label="Page N" href=...>`)
+
+- `GET /plans/<job>/candidates?hiring_plan_id=<job>&stage_status_id=<status>&type=all[&in_stages=<Stage+Name>][&sort=last_activity+desc][&page=N]`
+- `GET /people?stage_status_id=<status>&sort_by=last_activity&sort_order=desc[&hiring_plan_id=...][&page=N]` (cross-job)
+- Row: `<tr class="basic-info clickable candidate">`; `td.person-info-column a[href="/people/<person>?application_id=<app>&src=search"]` gives person id, application id, name; `p.title` is the current company; `td.job-info-column div.status a` is "<Stage> · <status text>"; `p.job` is the job name on cross-job lists; `a.submit-feedback-link` with `modal_path=.../submit_feedback_options` appears when an interview kit is pending. XHR headers do not change the response: it is HTML either way.
+- Tenant status ids are in SPEC.md "Tenant constants".
+
+Application review queue
+
+- `GET /applications/review/app_review?hiring_plan_id=<job>[&interview_stage_id=<stage>]` -> HTML; props of `ApplicationReview.Wrapper`: `hiring_plan`, `reviewable_stages`, `applications:[{url:/applications/review/app_review/<app>, ...}]`, `current_application` (full: `transfer_modal_path`, `resume`, `advance_url`, `reject_url`, `skip_url`, `candidate_profile_url`, ...), `totalApplicationsWithFilter`, `totalApplicationsWithoutFilter`, `isFilteredView`, `appReviewSessionId`.
+- `GET /applications/review/app_review/<app>` -> JSON `{app:{id, person_id, applied_date, job_post:{title, url}, socials, websites, source, from_agency, resume, ...paths}}` for an application in a reviewable stage; `{"skip":true}` for any other application. Not a general resolver.
+- `GET /applications/review/app_review/<app>/history` -> `{allApplicationsCount, activeApplications, previousApplications, candidateProfileUrl, showSeeAllLink}` (works for any application).
+- `GET /applications/review/app_review/<job>/preload` -> `[]`.
+
+Application resolution and detail
+
+- `GET /applications/<app>` -> 302 `Location: https://app6.greenhouse.io/people/<person>?application_id=<app>`. The resolver; verified on review-stage, interview-stage, and rejected applications.
+- `GET /applications/<app>/result` -> HTML `<table class="person ..." application="<app>" person="<person>" current-interview-stage-id="...">` (single search-result row; alternative resolver, also carries the current stage id).
+- `P = /people/<person>/applications/<app>/redesign`:
+  - `GET P/candidate_details` -> `{candidateName:{first_name, legal_name, preferred_name, last_name, full_name, full_legal_name}, educationOptions, ...}` plus emails, phones, education, employment, links, custom fields (shapes to record when implemented).
+  - `GET P/application_details` -> `{details:{applicationDate ("September 14, 2026"), jobName, jobLocation}, formsPath, ...}`.
+  - `GET P/stages` -> `{applicationStages:[{id, hpis_id, name, is_current_stage, app_reviewable, candidate_availability_note, order, tasks:[{type, ...}]}]}`. `hpis_id` is the interview stage id.
+  - `GET P/scorecards` -> `{scorecards:[{id, notes (html), ...}]}`.
+  - `GET P/interviews` -> `{interviews:[{label, value (stage id), items:[{label, value (kit path)}], disabled}]}` (kit options, not scheduled interviews).
+  - `GET P/activity_feed` -> `{activity_feed:[{activity_path (/notes/<id>), author, body (html), ...}]}`.
+  - `GET P/notes` -> array of `{id, body, ...}` (deferred).
+- `GET /candidate_profiles/<person>/header?application_id=<app>` -> `{statusLabels:{isPrivate, source:{referral, internal, agency, display, display_url}}, tags, isFollowed, allJobsPath, currentJobPath (/sdash/<job>), ...}`.
+
+Deferred but verified: `GET /dashboards/widgets/tasks` (array of `{id, label, count, url}`), `/dashboards/widgets/my_interviews` (`{meta:{count}, interviews:[...]}`), `/dashboards/widgets/approvals`; `GET /people/user_options` (`{results:[{text, id}]}`, every user), `/tags`, `/people/source_options`, `/tags/hiring_team/<app>`, `/people/hiring_team_email_options?application_id=<app>`.
+
+## Shell gotchas seen here
+
+In zsh, `GID` and `path` are special variables, and a bare `=====` separator is an `=cmd` expansion that fails with "not found". Use other names and quote separators. BSD `sed` has no `\b`.
+
+## This repo is private, but it is not a dumping ground
+
+Private means real Greenhouse identifiers (job ids, stage ids, application ids, Tammer's user id) may appear in tests, docs, and `todo/` when live verification needs them. It does not mean:
+
+- Credentials. Session cookies and tokens never land in the tree. Secrets live in 1Password and reach the shell via envsec (the `secrets` skill).
+- Candidate data. Names, emails, phone numbers, resumes, scorecard text, notes, and activity bodies are personnel data. They stay out of tests, fixtures, docs, commit bodies, and this file. Fixtures use synthetic people (Alice Adams, Bob Brown, Carol Chen, Example Corp, `@example.com`) and are hand-written, never sanitized captures. Record shapes and counts from live runs, never the words.
+- Resume and attachment URLs. `data_url`, `preview_path`, `/person_attachments/...` grant access to files; they never appear in output, traces, fixtures, or docs.
+
+Grep before committing when a live run fed the change: `git grep -niE '_session_id=|cookie:|person_attachments|@coreweave\.com'` should only match code paths and docs, never values.
+
+## Design constraint: read-only
+
+The CLI never writes to Greenhouse. No advancing, rejecting, skipping, feedback, notes, tags, or following. If a write endpoint is ever needed, it is a `SPEC.md` decision first, not a flag added in passing.
+
+## Output and error contract
+
+Identical to the siblings. Full detail in `SPEC.md`.
+
+- Data rows: JSONL to stdout, one JSON object per line, `snake_case` fields.
+- Every command ends with a `_meta` trailer, always present: `{"_meta":{"has_more":false}}`. List commands carry `next_cursor`; bulk commands carry `error_count`.
+- Info/bulk commands echo an `input` field per row; recoverable per-item errors appear inline on stdout and bump `_meta.error_count`.
+- Fatal errors go to stderr as a single JSON object with `error` (stable snake_case code), `detail`, `hint` (a concrete recovery command), and where relevant `input` and `endpoint`.
+- Timestamps: `*_ts` and `*_at` fields gain an `*_iso` sibling when the value is an epoch number.
+- HTML bodies are emitted as `body` with a `body_text` sibling.
+- A trailer carrying an `error` field means the output above it is incomplete. A rate limit, auth failure, or parse failure must never read as "no results".
+
+### Exit codes
+
+- `0` success
+- `1` general error, including partial failure in a bulk command, `forbidden`, and `parse_error`
+- `2` authentication error
+- `3` rate limited after exhausting retries
+- `4` network error
+
+## Workflow
+
+Work is driven by `SPEC.md`. Every change - feature, bug fix, perf fix, refactor - follows the same workflow. No shortcuts for "small" fixes:
+
+1. Read `SPEC.md` for the relevant command/feature.
+2. Create a feature branch off main (or work directly on main for hot fixes - still follow every other step).
+3. Red-green-refactor: write failing tests first, then implement, then clean up.
+4. Run `mise run check` (test + lint + build) after every change. It must pass before committing. Gate on its exit code directly; piping it through `grep` masks a nonzero exit.
+5. Keep commits small and conventional. Commit type drives releases - see "Release versioning".
+6. MANDATORY code review before push (code changes only; skip when every modified file is Markdown or plain-text documentation): spawn a `feature-dev:code-reviewer` sub-agent on the pending changes (`git diff main...HEAD` for a branch, or the commits about to push for direct-to-main work). Tell the reviewer to scrutinize tests: tests that don't test what they claim, useless tests, missing coverage, and any candidate data in fixtures. Address every important or critical finding, then re-run the reviewer to confirm the fixes are clean. Never push code without a clean review pass.
+7. Merge to main and push. The pre-push hook runs `mise run check`; never bypass with `--no-verify`.
+8. Not done until installed and verified locally. After a release-cutting push, wait for the tag, install the real artifact (see "Distribution"), confirm `greenhouse version` is the version just cut, and exercise the new behavior with the installed binary against the live tenant. Skill changes ship via `skills add tammersaleh/greenhouse-cli --skill greenhouse-cli -g -y`; the installed copy and the lock file live in the private dotfiles repo (`~/dotfiles/private/.agents/skills/greenhouse-cli`, `~/dotfiles/private/.agents/.skill-lock.json`), same dance as lattice-cli. Nothing in the public dotfiles may name this repo except the Brewfile `go` entry.
+9. Retrospective: update this file with anything learned that would help a future session. Endpoint shape discoveries go in "Greenhouse API notes"; re-login dates go in the brain plan.
+10. Move on to the next feature.
+
+Never ask permission to run this workflow. Committing, pushing to main, and waiting out the release are the documented process, not a decision point.
+
+### One sub-agent per feature
+
+Run each feature in its own sub-agent (`fork` when it needs the current conversation, otherwise `general-purpose`) to keep test output, diffs, and review transcripts out of the main thread's context. The sub-agent does steps 1 through 7 end to end. The main thread keeps the brain plan current, reads the agent's report, does step 8 (install and verify) and step 9 (retrospective), then starts the next feature's agent. Give the agent the SPEC.md section, the plan file path, and the sibling-repo pointers up front so it starts cold without re-discovery.
+
+## Bug reports and todos
+
+`bugs/` and `todo/` are ignored scratch space holding work orders, not artifacts. Delete the file when the work lands - findings belong in this file, SPEC.md, and the commit body. `todo/README.md` describes the house style.
+
+- `bugs/` - something is broken now. Verify, fix, delete.
+- `todo/` - work deferred out of the current change.
+
+## Release versioning
+
+Releases are automated via release-please + GoReleaser. Release-please watches main; a version-bumping commit opens a release PR that auto-merges once CI is green; the merge cuts a tag and GitHub Release; GoReleaser builds binaries. Nobody runs `git tag` by hand and nobody clicks Merge on the release PR.
+
+Commit type is the release trigger, not a style choice:
+
+- `feat:` minor bump. New commands, flags, outputs, API surface.
+- `fix:` patch bump. Behavior that was promised but broken.
+- `feat!:` / `BREAKING CHANGE:` footer. Anything that breaks a caller: removed or renamed flags, changed output shape, exit codes, behavior.
+- `chore:`, `docs:`, `test:`, `refactor:`, `perf:`, `style:`, `ci:` - no release.
+
+Rules: one type per commit (split mixed intent); never downgrade a type to avoid a release or upgrade one to force it; imperative subject under ~70 chars. The version number is never a reason to ask.
+
+Pushing a non-releasing commit to main after the release PR opens leaves that PR `BEHIND` and auto-merge never fires. Either push cleanup before the `feat:`/`fix:`, or when `gh pr view N --json mergeStateStatus` says `BEHIND`, run `gh pr update-branch N`.
+
+The `RELEASE_PAT` repository secret (user-attributed PAT with `repo` scope, shared with the siblings) must be set on this repo before the first release; copy it from the "Github Release Automation Token" item in the personal 1Password vault (`op item get` needs `--account my.1password.com`; check the value's length before piping into `gh secret set`, which accepts empty stdin silently). The manifest starts at `0.1.0`; the first `feat:` cuts `0.2.0`.
+
+## Distribution
+
+Install and upgrade with `go install`; the Brewfile carries it as a Go tool (`go 'github.com/tammersaleh/greenhouse-cli/cmd/greenhouse'` in `~/dotfiles/public/packages/Brewfile`, read that directory's README before editing), so `~/packages/go` installs and upgrades it. The module is private, so `GOPRIVATE=github.com/tammersaleh/greenhouse-cli` must be set once with `go env -w`; git then clones over HTTPS through the gh credential helper. The binary lands in `$(go env GOBIN)`. `greenhouse version` reports the module version from the build info because `go install` sets no ldflag.
+
+```bash
+go env -w GOPRIVATE=github.com/tammersaleh/greenhouse-cli   # once
+go install github.com/tammersaleh/greenhouse-cli/cmd/greenhouse@latest
+```
+
+No Homebrew formula or cask: a private repo cannot be fetched from the public tap (see lattice-cli's CLAUDE.md for the failed attempt). `.goreleaser.yml` keeps building tarballs for the GitHub Release but has no `homebrew_casks` block. Never add one.
+
+"Installed and verified" in the Workflow means `go install` of the tag just cut, then `greenhouse version` matching it.
+
+## Autonomy
+
+Work through features independently. Never stop to ask "should I continue?" - the answer is always yes. After a status summary, keep working. Escalate only when a design decision is not covered by `SPEC.md`, or something feels wrong (scope creep, a Greenhouse endpoint that disappeared, a write operation creeping in).
+
+Neither exception covers releases. Commit type, version bump, pushing to main, and cutting a release are workflow, never questions.
+
+## Testing
+
+Tests live next to the code they test (`foo_test.go`). Table-driven tests. Mock Greenhouse with `httptest.Server`; tests set `--api-url` and the credential via env vars so no test touches the network. Test helpers isolate the environment (clear any `GREENHOUSE_*` vars that could leak from the developer's shell) before setting the scenario's own values.
+
+HTML fixtures live in `internal/greenhouse/testdata/` and are hand-written minimal fragments with synthetic people. Each parser needs fixtures for: the happy path, attribute reordering and unrelated surrounding markup, escaped quotes/ampersands/Unicode inside `data-react-props` (including `&amp;lt;` to prove single decoding), a legitimately empty table, and missing expected markup producing `parse_error`.
+
+golangci-lint is v2. `errcheck` is disabled for `_test.go` only (`.golangci.yml`). gopls "modernize" hints are not part of the gate; don't chase them.
+
+## Git
+
+Personal project. Commit on a branch or directly on main, merge, push. Don't open pull requests; `gh pr create` is not part of any flow here. The only PR is the release-please automation PR.
+
+The SSH remote key is fingerprint-gated, so a non-interactive `git push origin` over SSH fails. Push over HTTPS with the gh credential helper (`gh auth setup-git` once, then `git push https://github.com/tammersaleh/greenhouse-cli.git main:main`). Exception: changes under `.github/workflows/` need a token with the `workflow` scope; push those over SSH with the fingerprint. Because release-please's merge advances remote main, fetch and rebase over HTTPS before each subsequent push:
+
+```bash
+git fetch https://github.com/tammersaleh/greenhouse-cli.git main && git rebase FETCH_HEAD
+```
+
+## Sandbox
+
+GPG-signed commits and `mise run` commands require `dangerouslyDisableSandbox: true` (Go build cache and GPG keyring access).
+
+## Project structure
+
+```
+cmd/
+  root.go        # CLI struct, global flags, NewPrinter, ClassifyError
+  errors.go      # recoverable output.Error constructors
+  version.go
+  greenhouse/    # main
+  (to add) auth.go, job.go, candidate.go, review.go, application.go, paginate.go
+internal/
+  output/        # Printer (JSONL, --fields, epoch enrichment), Meta, Error (copied from lattice-cli)
+  (to add) api/        # HTTP client: cookie, headers, no-follow redirects, retry, ClassifyError, tracer
+  (to add) auth/       # credentials file, GREENHOUSE_COOKIE override, Chrome cookie decryption
+  (to add) greenhouse/ # endpoints.go, types.go, rows.go, react_props.go, candidate_table.go, status_ids.go, testdata/
+skills/greenhouse-cli/SKILL.md (to add)
+```
+
+Tests: `cmd/testhelpers_test.go` (to add) should hold `fakeGreenhouse`, an httptest server dispatching on path that serves synthetic JSON and HTML fixtures. Add a handler per endpoint.
