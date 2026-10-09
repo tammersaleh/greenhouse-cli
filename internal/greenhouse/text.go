@@ -1,0 +1,113 @@
+package greenhouse
+
+import (
+	"strings"
+	"time"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
+)
+
+// blockElements end a line of body_text when they open or close.
+var blockElements = map[atom.Atom]bool{
+	atom.P: true, atom.Div: true, atom.Br: true, atom.Li: true, atom.Ul: true, atom.Ol: true,
+	atom.H1: true, atom.H2: true, atom.H3: true, atom.H4: true, atom.H5: true, atom.H6: true,
+	atom.Tr: true, atom.Table: true, atom.Blockquote: true, atom.Pre: true, atom.Hr: true,
+	atom.Section: true, atom.Article: true, atom.Header: true, atom.Footer: true, atom.Dd: true, atom.Dt: true,
+}
+
+// BodyText renders an HTML fragment as plain text: tags stripped, entities
+// decoded once by the tokenizer, block elements separated by newlines, each
+// line trimmed, blank lines dropped. script and style contents are omitted.
+func BodyText(fragment string) string {
+	if fragment == "" {
+		return ""
+	}
+	z := html.NewTokenizer(strings.NewReader(fragment))
+	var b strings.Builder
+	skip := 0
+	for {
+		tt := z.Next()
+		switch tt {
+		case html.ErrorToken:
+			return collapseLines(b.String())
+		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
+			name, _ := z.TagName()
+			a := atom.Lookup(name)
+			if a == atom.Script || a == atom.Style {
+				switch tt {
+				case html.StartTagToken:
+					skip++
+				case html.EndTagToken:
+					if skip > 0 {
+						skip--
+					}
+				}
+				continue
+			}
+			if blockElements[a] {
+				b.WriteByte('\n')
+			}
+		case html.TextToken:
+			if skip > 0 {
+				continue
+			}
+			b.WriteString(strings.ReplaceAll(string(z.Text()), " ", " "))
+		}
+	}
+}
+
+func collapseLines(s string) string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// StripPaths returns a copy of a decoded JSON value with every object key
+// ending in _path, _url, Path, or Url removed, at any depth. Raw server
+// objects passed through to output go through it so no access-granting link
+// (resume downloads, edit forms) leaks.
+func StripPaths(v any) any {
+	switch val := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(val))
+		for k, child := range val {
+			if isPathKey(k) {
+				continue
+			}
+			out[k] = StripPaths(child)
+		}
+		return out
+	case []any:
+		out := make([]any, len(val))
+		for i, item := range val {
+			out[i] = StripPaths(item)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func isPathKey(k string) bool {
+	return strings.HasSuffix(k, "_path") || strings.HasSuffix(k, "_url") ||
+		strings.HasSuffix(k, "Path") || strings.HasSuffix(k, "Url")
+}
+
+// humanDateLayout is how Greenhouse renders dates in the application
+// details ("September 14, 2026").
+const humanDateLayout = "January 2, 2006"
+
+// HumanDateISO parses a Greenhouse human date into YYYY-MM-DD. ok is false
+// when the value is not in that form; the caller then emits no *_iso.
+func HumanDateISO(s string) (string, bool) {
+	t, err := time.Parse(humanDateLayout, strings.TrimSpace(s))
+	if err != nil {
+		return "", false
+	}
+	return t.Format("2006-01-02"), true
+}
