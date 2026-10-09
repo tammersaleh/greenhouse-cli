@@ -3,7 +3,6 @@ package greenhouse
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -53,6 +52,12 @@ func TestApplicationPaths(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	if got, err := ServerPath("https://app6.greenhouse.io/application_stages/3001/interviews/redesign?x=1"); err != nil || got != "/application_stages/3001/interviews/redesign?x=1" {
+		t.Fatal(got, err)
+	}
+	if got, err := ServerPath("/plans/1/candidates?in_stages=Phone+Screen&sort=last_activity+desc"); err != nil || got != "/plans/1/candidates?in_stages=Phone+Screen&sort=last_activity+desc" {
+		t.Fatal(got, err)
+	}
+	if got, err := ServerPath("/a%2Fb/c%20d"); err != nil || got != "/a%2Fb/c%20d" {
 		t.Fatal(got, err)
 	}
 	if _, err := ServerPath(""); err == nil {
@@ -349,5 +354,3 @@ func TestRowBuildersRequireListKeys(t *testing.T) {
 }
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
-
-var _ = fmt.Sprint

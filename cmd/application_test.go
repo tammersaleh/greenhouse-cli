@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -18,8 +19,9 @@ const appCandidateDetailsJSON = `{
   "details":{"currentJob":{"title":"Staff Engineer","company":"Example Corp"},"educations":[],"employments":[],
     "addresses":[{"id":5,"value":"1 Example St","address_type_id":{"value":1,"label":"Home"}}],
     "tags":[{"label":"tag-a","value":1}],
-    "customFields":[{"id":1,"name":"LinkedIn","value":"https://www.linkedin.com/in/example","options_url":null},{"id":2,"name":"Empty","value":null}],
-    "websites":[]},
+    "customFields":[{"id":1,"name":"LinkedIn","value":"https://www.linkedin.com/in/example","options_url":null},{"id":2,"name":"Empty","value":null},
+      {"id":3,"name":"Portfolio","value":{"label":"deck.pdf","download_url":"/person_attachments/9/download"}}],
+    "websites":[{"url":"https://example.com","website_type":"Personal","edit_path":"/w"}]},
   "pronouns":null,"location":null}`
 
 const appApplicationDetailsJSON = `{"details":{"applicationDate":"September 14, 2026","jobName":"Example Engineer","jobLocation":"Remote"},"formsPath":"/f"}`
@@ -40,11 +42,11 @@ const appStagesJSON = `{"applicationStages":[
   {"id":3001,"hpis_id":7423550006,"name":"Application Review","is_current_stage":false,"app_reviewable":true,"order":1,
    "tasks":[{"type":"application_review","status":"completed","action_time":"2026-09-15T10:00:00.000-07:00","payload":{"name":"Review application"}}],
    "entered_date":"2026-09-14T09:00:00.000-07:00","exit_date":"2026-09-15T10:00:00.000-07:00","days_in_stage":1,"stage_interviews_path":"/application_stages/3001/interviews/redesign"},
+  {"id":3003,"hpis_id":7423553006,"name":"Offer","is_current_stage":false,"app_reviewable":false,"order":3,"tasks":[],
+   "entered_date":null,"exit_date":null,"days_in_stage":null,"stage_interviews_path":"/application_stages/3003/interviews/redesign"},
   {"id":3002,"hpis_id":7423552006,"name":"Phone Screen","is_current_stage":true,"app_reviewable":false,"order":2,
    "tasks":[{"type":"interview","status":"to_do","action_time":"2026-09-16T10:00:00.000-07:00","payload":{"name":"Phone Screen"}}],
-   "entered_date":"2026-09-15T10:00:00.000-07:00","exit_date":null,"days_in_stage":3,"stage_interviews_path":"/application_stages/3002/interviews/redesign"},
-  {"id":3003,"hpis_id":7423553006,"name":"Offer","is_current_stage":false,"app_reviewable":false,"order":3,"tasks":[],
-   "entered_date":null,"exit_date":null,"days_in_stage":null,"stage_interviews_path":"/application_stages/3003/interviews/redesign"}
+   "entered_date":"2026-09-15T10:00:00.000-07:00","exit_date":null,"days_in_stage":3,"stage_interviews_path":"/application_stages/3002/interviews/redesign"}
 ]}`
 
 const appScorecardsJSON = `{"scorecards":[
@@ -69,6 +71,23 @@ const appPhoneScreenInterviewsJSON = `[
 ]`
 
 const appReviewInterviewsJSON = `[{"id":null,"starts_at":null,"ends_at":null,"hiring_plan_interview_step_id":8000,"name":"Application Review","priority":1,"take_home_test":false,"status":"COLLECT_FEEDBACK","scorecard_only":false,"interviewers":[]}]`
+
+// assertNoLeak fails when any serialized row carries an attachment link,
+// a join URL, or a key ending in _path or Url, at any depth.
+func assertNoLeak(t *testing.T, rows []map[string]any) {
+	t.Helper()
+	for _, row := range rows {
+		b, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []string{"person_attachments", "join_url", `_path"`, `Url"`, `_url"`} {
+			if strings.Contains(string(b), bad) {
+				t.Errorf("row leaks %s: %s", bad, b)
+			}
+		}
+	}
+}
 
 // appFixtures is what the fake serves for one application.
 type appFixtures struct {
@@ -151,19 +170,16 @@ func TestApplicationGet(t *testing.T) {
 	if fmt.Sprint(row["emails"]) != "[map[type:Personal value:alice@example.com]]" || fmt.Sprint(row["phones"]) != "[map[type:Mobile value:+1 555 0100]]" || fmt.Sprint(row["addresses"]) != "[map[type:Home value:1 Example St]]" {
 		t.Errorf("contacts: %v %v %v", row["emails"], row["phones"], row["addresses"])
 	}
-	if fmt.Sprint(row["tags"]) != "[tag-a]" || fmt.Sprint(row["custom_fields"]) != "map[LinkedIn:https://www.linkedin.com/in/example]" {
+	if fmt.Sprint(row["tags"]) != "[tag-a]" || fmt.Sprint(row["custom_fields"]) != "map[LinkedIn:https://www.linkedin.com/in/example Portfolio:map[label:deck.pdf]]" {
 		t.Errorf("tags/custom_fields: %v %v", row["tags"], row["custom_fields"])
 	}
-	for _, k := range []string{"employment", "education", "websites"} {
-		if fmt.Sprint(row[k]) != "[]" {
-			t.Errorf("%s: %v", k, row[k])
-		}
+	if fmt.Sprint(row["websites"]) != "[map[url:https://example.com website_type:Personal]]" || fmt.Sprint(row["employment"]) != "[]" || fmt.Sprint(row["education"]) != "[]" {
+		t.Errorf("passthroughs: %v %v %v", row["websites"], row["employment"], row["education"])
 	}
-	for k := range row {
-		if strings.HasSuffix(k, "_path") || strings.HasSuffix(k, "Url") || k == "resume" {
-			t.Errorf("leaked %s", k)
-		}
+	if _, ok := row["resume"]; ok {
+		t.Error("leaked resume")
 	}
+	assertNoLeak(t, rows)
 	if m := meta(t, rows); m["has_more"] != false || m["error_count"] != nil {
 		t.Fatalf("meta: %v", m)
 	}
@@ -261,9 +277,7 @@ func TestApplicationScorecards(t *testing.T) {
 	if _, ok := row["submitted_at_iso"]; ok {
 		t.Error("ISO strings must not gain an _iso sibling")
 	}
-	if _, ok := row["view_path"]; ok {
-		t.Error("leaked view_path")
-	}
+	assertNoLeak(t, rows)
 
 	// Zero scorecards is zero rows and a clean trailer.
 	fx.scorecards = `{"scorecards":[],"awaiting_feedback":[],"candidate_attributes":{"all":[],"by_interviewer":[],"by_stage":[]}}`
@@ -296,12 +310,17 @@ func TestApplicationStages(t *testing.T) {
 			t.Errorf("%s: got %v want %v", k, rows[0][k], v)
 		}
 	}
-	if rows[1]["is_current"] != true || rows[1]["exited_at"] != nil {
-		t.Errorf("row 1: %v", rows[1])
+	// Server order, not sorted by order.
+	if rows[1]["stage"] != "Offer" || rows[2]["stage"] != "Phone Screen" {
+		t.Fatalf("order: %v", rows)
 	}
-	if rows[2]["entered_at"] != nil || rows[2]["days_in_stage"] != nil || rows[2]["task_count"] != float64(0) || fmt.Sprint(rows[2]["tasks"]) != "[]" {
+	if rows[2]["is_current"] != true || rows[2]["exited_at"] != nil {
 		t.Errorf("row 2: %v", rows[2])
 	}
+	if rows[1]["entered_at"] != nil || rows[1]["days_in_stage"] != nil || rows[1]["task_count"] != float64(0) || fmt.Sprint(rows[1]["tasks"]) != "[]" {
+		t.Errorf("row 1: %v", rows[1])
+	}
+	assertNoLeak(t, rows)
 	if f.count("/application_stages/3001/interviews/redesign") != 0 {
 		t.Fatal("stages must not fetch interviews")
 	}
@@ -342,12 +361,16 @@ func TestApplicationInterviews(t *testing.T) {
 	if unscheduled["scheduled_at"] != nil || unscheduled["scorecard_submitted"] != false || fmt.Sprint(unscheduled["interviewers"]) != "[]" {
 		t.Errorf("unscheduled: %v", unscheduled)
 	}
-	for _, row := range rows[:3] {
-		for k := range row {
-			if strings.Contains(k, "join_url") || strings.HasSuffix(k, "_path") {
-				t.Errorf("leaked %s", k)
-			}
+	assertNoLeak(t, rows)
+	// Stage paths are walked in server order.
+	var walked []string
+	for _, r := range f.requests {
+		if strings.HasPrefix(r.Path, "/application_stages/") {
+			walked = append(walked, r.Path)
 		}
+	}
+	if fmt.Sprint(walked) != "[/application_stages/3001/interviews/redesign /application_stages/3003/interviews/redesign /application_stages/3002/interviews/redesign]" {
+		t.Fatalf("walk order: %v", walked)
 	}
 	for _, stage := range []string{"3001", "3002", "3003"} {
 		if f.count("/application_stages/"+stage+"/interviews/redesign") != 1 {

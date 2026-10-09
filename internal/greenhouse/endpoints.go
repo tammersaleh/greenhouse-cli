@@ -50,12 +50,9 @@ func CandidateListPath(jobID, stageStatusID int64, stage string, page int) strin
 // for the ApplicationReview.Wrapper page, keeping its query string as the
 // server wrote it. An absolute URL is reduced to path and query.
 func ReviewQueuePath(reviewPath string) (string, error) {
-	u, err := url.Parse(reviewPath)
-	if err != nil || u.Path == "" {
-		return "", fmt.Errorf("reviewPath %q is not a path", reviewPath)
+	p, err := ServerPath(reviewPath)
+	if err != nil {
+		return "", fmt.Errorf("reviewPath %w", err)
 	}
-	if u.RawQuery == "" {
-		return u.Path, nil
-	}
-	return u.Path + "?" + u.RawQuery, nil
+	return p, nil
 }

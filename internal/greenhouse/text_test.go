@@ -22,6 +22,8 @@ func TestBodyText(t *testing.T) {
 		{"headings", "<h2>Title</h2>text", "Title\ntext"},
 		{"collapses blank lines", "<p>a</p><br><br><p></p><p>b</p>", "a\nb"},
 		{"trims line whitespace", "<p>  a  </p>\n\n  <p> b </p>", "a\nb"},
+		{"source newlines are spaces", "<p>foo\nbar   baz</p>", "foo bar baz"},
+		{"table cells", "<table><tr><td>a</td><td>b</td></tr><tr><th>c</th></tr></table>", "a b\nc"},
 		{"drops script and style", "<style>p{}</style><p>a</p><script>x()</script>", "a"},
 		{"empty", "", ""},
 		{"only tags", "<p></p><div></div>", ""},

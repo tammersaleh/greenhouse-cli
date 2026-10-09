@@ -16,9 +16,14 @@ var blockElements = map[atom.Atom]bool{
 	atom.Section: true, atom.Article: true, atom.Header: true, atom.Footer: true, atom.Dd: true, atom.Dt: true,
 }
 
+// cellElements separate their contents with a space, like a rendered row.
+var cellElements = map[atom.Atom]bool{atom.Td: true, atom.Th: true}
+
 // BodyText renders an HTML fragment as plain text: tags stripped, entities
-// decoded once by the tokenizer, block elements separated by newlines, each
-// line trimmed, blank lines dropped. script and style contents are omitted.
+// decoded once by the tokenizer, runs of whitespace collapsed to one space
+// (as HTML renders them), block elements separated by newlines, table cells
+// by spaces, each line trimmed, blank lines dropped. script and style
+// contents are omitted.
 func BodyText(fragment string) string {
 	if fragment == "" {
 		return ""
@@ -45,22 +50,57 @@ func BodyText(fragment string) string {
 				}
 				continue
 			}
-			if blockElements[a] {
+			switch {
+			case blockElements[a]:
 				b.WriteByte('\n')
+			case cellElements[a]:
+				b.WriteByte(' ')
 			}
 		case html.TextToken:
 			if skip > 0 {
 				continue
 			}
-			b.WriteString(strings.ReplaceAll(string(z.Text()), " ", " "))
+			b.WriteString(collapseSpace(string(z.Text())))
 		}
 	}
 }
 
+// collapseSpace folds every run of whitespace (including nbsp) into one
+// space, keeping a leading or trailing one so adjacent inline text stays
+// separated.
+func collapseSpace(s string) string {
+	var b strings.Builder
+	inSpace := false
+	for _, r := range s {
+		if isSpace(r) {
+			inSpace = true
+			continue
+		}
+		if inSpace && b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		inSpace = false
+		b.WriteRune(r)
+	}
+	if inSpace && b.Len() > 0 {
+		b.WriteByte(' ')
+	}
+	if s != "" && isSpace([]rune(s)[0]) {
+		return " " + b.String()
+	}
+	return b.String()
+}
+
+func isSpace(r rune) bool {
+	return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\u00a0'
+}
+
+// collapseLines trims each line, folds inner runs of spaces, and drops
+// blank lines.
 func collapseLines(s string) string {
 	var out []string
 	for _, line := range strings.Split(s, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
+		if line = strings.Join(strings.Fields(line), " "); line != "" {
 			out = append(out, line)
 		}
 	}

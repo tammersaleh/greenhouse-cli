@@ -36,9 +36,9 @@ func ServerPath(p string) (string, error) {
 		return "", fmt.Errorf("%q is not a path", p)
 	}
 	if u.RawQuery == "" {
-		return u.Path, nil
+		return u.EscapedPath(), nil
 	}
-	return u.Path + "?" + u.RawQuery, nil
+	return u.EscapedPath() + "?" + u.RawQuery, nil
 }
 
 // ParseApplicationRedirect reads the person id from the resolver's Location
