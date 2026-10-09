@@ -147,7 +147,7 @@ Source: `GET /sdash/<job>/stages_for_pipeline`. One row per stage, in order:
 
 Source: `GET /sdash/<job>/pipeline_tasks`. One row per job, flattened:
 
-`input`, `job_id`, `application_review_count`, `hiring_manager_review_count`, `needs_decision_all`, `needs_decision_mine`, `needs_interview_all`, `needs_interview_mine`, `interviews_today`, `scorecards_due`, `forms_to_send`, `forms` (`[{name, stage, count}]`), `take_home_to_send`, `take_home_to_grade`, `offers` (verify live), `alerts`.
+`input`, `job_id`, `application_review_count`, `hiring_manager_review_count`, `needs_decision_all`, `needs_decision_mine`, `needs_interview_all`, `needs_interview_mine`, `interviews_today`, `scorecards_due`, `forms_to_send`, `forms` (`[{name, stage, count}]`), `take_home_to_send`, `take_home_to_grade`, `offers_count` (`offers.count`, null when absent), `alerts_count` (`alerts.totalCount`). Only counts are read from `offers` and `alerts`; their item shapes are unverified and may carry candidate data.
 
 ### `candidate list --job <id> [--stage NAME] [--status active|rejected|hired] [--cursor N] [--all]`
 

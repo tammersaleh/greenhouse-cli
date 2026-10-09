@@ -6,7 +6,7 @@ Agent-first CLI for reading Greenhouse Recruiting as the logged-in user. The bin
 
 ## Status
 
-Scaffolded 2026-10-09: `version`, output package, mise/lint/goreleaser/release-please, SPEC.md. Landed 2026-10-09: `internal/api` (client, retries, tracer), `internal/auth` (credentials file, Chrome reader), `internal/greenhouse` js-metadata extractor, `auth login|status|logout`. Next: `job list`, `job pipeline`, `job tasks`, then the rest in SPEC.md order.
+Scaffolded 2026-10-09: `version`, output package, mise/lint/goreleaser/release-please, SPEC.md. Landed 2026-10-09: `internal/api` (client, retries, tracer), `internal/auth` (credentials file, Chrome reader), `internal/greenhouse` js-metadata extractor, `auth login|status|logout`, `job list|pipeline|tasks`. Next: `candidate list`, `review list`, then the `application` commands in SPEC.md order.
 
 ## Greenhouse API notes
 
@@ -211,13 +211,15 @@ cmd/
   auth.go        # auth login|logout|status; validate() = GET /dashboard + greenhouse.UserID
   version.go
   greenhouse/    # main
-  (to add) job.go, candidate.go, review.go, application.go, paginate.go
+  job.go         # job list|pipeline|tasks; runJobInfo is the info-command loop (inline errors, fatal trailer)
+  paginate.go    # streamPages for page-numbered lists, parseCursor
+  (to add) candidate.go, review.go, application.go
 internal/
   output/        # Printer (JSONL, --fields, epoch enrichment), Meta, Error (copied from lattice-cli)
   api/           # Client (Get/GetJSON/GetHTML, ModeJSON|ModeHTML), typed errors + ClassifyError, tracer
   auth/          # credentials.json, GREENHOUSE_COOKIE override, ChromeSessions (every profile, caller validates)
-  greenhouse/    # metadata.go (JSMetadata, UserID, ParseError), testdata/
-                 # (to add) endpoints.go, types.go, rows.go, react_props.go, candidate_table.go, status_ids.go
+  greenhouse/    # metadata.go (JSMetadata, UserID, ParseError), status_ids.go, endpoints.go, types.go, rows.go, testdata/
+                 # (to add) react_props.go, candidate_table.go
 skills/greenhouse-cli/SKILL.md
 ```
 

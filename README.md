@@ -38,17 +38,28 @@ The session is shared with Chrome and has no client-side expiry. When Greenhouse
 
 ## Use
 
+Every command prints JSONL rows and a `_meta` trailer. See `skills/greenhouse-cli/SKILL.md` for the row shapes and `SPEC.md` for the contract.
+
+### Jobs
+
 ```bash
-greenhouse job list
-greenhouse job pipeline 4563558006
-greenhouse job tasks 4563558006
+greenhouse job list                      # open jobs, one page
+greenhouse job list --status closed --all
+greenhouse job list --cursor 2           # resume from a trailer's next_cursor
+greenhouse job pipeline 4563558006       # one row per stage with its active count
+greenhouse job tasks 4563558006 4563559006
+```
+
+`job list` takes `--status open|closed|all|draft` (default `open`). Greenhouse serves fixed pages, so `--limit` is rejected; `--all` walks every page. `job pipeline` and `job tasks` take one or more job ids, echo each as `input`, and report an unknown id inline as `job_not_found` (exit 1, `_meta.error_count`). Reviewable stages carry `interview_stage_id`.
+
+### Coming next
+
+```bash
 greenhouse candidate list --job 4563558006 --stage "Hiring Manager Interview"
 greenhouse review list --job 4563558006
 greenhouse application get 54368141006
 greenhouse application scorecards 54368141006
 ```
-
-Every command prints JSONL rows and a `_meta` trailer. See `skills/greenhouse-cli/SKILL.md` for the row shapes and `SPEC.md` for the contract.
 
 ## Development
 
