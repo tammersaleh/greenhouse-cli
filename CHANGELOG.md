@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/tammersaleh/greenhouse-cli/compare/v0.3.0...v0.4.0) (2026-10-09)
+
+
+### Features
+
+* candidate list and review list ([9830a3d](https://github.com/tammersaleh/greenhouse-cli/commit/9830a3d8d8a06281197d6ada593cd4817e1b4ba4))
+* **greenhouse:** react props and candidate table parsers ([9475eab](https://github.com/tammersaleh/greenhouse-cli/commit/9475eaba65a296ef0ce0ab0f978acfd3b327f18d))
+
+
+### Bug Fixes
+
+* parse_error for missing review props and candidate row markup ([270bb3c](https://github.com/tammersaleh/greenhouse-cli/commit/270bb3c9a7b63a919c9e89ecb42c07fa42304963))
+
 ## [0.3.0](https://github.com/tammersaleh/greenhouse-cli/compare/v0.2.0...v0.3.0) (2026-10-09)
 
 
