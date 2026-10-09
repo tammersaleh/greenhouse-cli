@@ -71,12 +71,17 @@ greenhouse review list --job 4563558006 --stage hiring_manager_review
 
 One row per application waiting in the job's review queues (`application_review`, `hiring_manager_review`, both by default): `application_id`, `person_id`, `position`, `total`. The queue carries nothing else; `application get` fills in the rest.
 
-### Coming next
+### Applications
 
 ```bash
-greenhouse application get 54368141006
-greenhouse application scorecards 54368141006
+greenhouse application get 54368141006            # candidate and application detail, one row
+greenhouse application scorecards 54368141006     # one row per submitted scorecard
+greenhouse application stages 54368141006         # one row per pipeline stage
+greenhouse application interviews 54368141006     # one row per interview, in stage order
+greenhouse application activity 54368141006       # notes, emails, stage moves
 ```
+
+Every subcommand takes one or more application ids (from `candidate list` or `review list`), echoes each as `input`, and reports an unknown id inline as `application_not_found`. `get` carries contact details, source, tags, current stage, `has_resume`, and custom fields; resume links are never emitted. Scorecard notes and activity bodies arrive as HTML in `body` with a plain-text `body_text`. `activity` sets `has_more` on the trailer when Greenhouse says the feed continues; there is no way to page it yet.
 
 ## Development
 

@@ -169,33 +169,39 @@ Sources: `GET /sdash/<job>/pipeline_tasks` to map `--stage` to a `reviewPath` vi
 
 ### `application get <app>...`
 
-Sources: resolver, then `GET /people/<person>/applications/<app>/redesign/candidate_details`, `.../application_details`, `GET /candidate_profiles/<person>/header?application_id=<app>`. One row per input:
+Sources: resolver, then `GET /people/<person>/applications/<app>/redesign/candidate_details`, `.../redesign/application_details`, `GET /candidate_profiles/<person>/header?application_id=<app>`, `.../redesign/stages`. One row per input:
 
-`input`, `application_id`, `person_id`, `job_id`, `job_name`, `job_location`, `applied_at`, `name` (`full_name`), `first_name`, `last_name`, `preferred_name`, `emails` (`[{type, value}]`, verify live), `phones` (verify live), `location` (verify live), `company` (most recent employment, verify live), `title` (verify live), `employment` (`[{company, title, start, end}]`, verify live), `education` (verify live), `links` (verify live), `source`, `referrer` (verify live), `is_private`, `tags`, `followed`, `current_stage` (verify live), `has_resume`, `custom_fields` (`{name: value}`, verify live).
+`input`, `application_id`, `person_id`, `job_id` (header `jobId`), `job_name`, `job_location` (application_details `details.jobName`, `jobLocation`), `applied_at` (`details.applicationDate`, "September 14, 2026" as served) with `applied_at_iso` (`YYYY-MM-DD`) when it parses, `name` (`candidateName.full_name`), `first_name`, `last_name`, `preferred_name` (null allowed), `pronouns` (null allowed), `emails` (`[{type, value}]` from header `emails[].email_type.label` and `email_address`), `phones` (same from `phoneNumbers[].phone_type.label` and `phone_number`), `addresses` (`[{type, value}]` from candidate_details `details.addresses[].address_type_id.label` and `value`), `location` (null allowed), `company` and `title` (`details.currentJob`, each null allowed), `employment` (`details.employments`, raw), `education` (`details.educations`, raw), `websites` (`details.websites`, raw), `source` (header `statusLabels.source.display`), `is_referral`, `is_internal`, `is_agency` (`source.referral`, `internal`, `agency`), `is_private` (`statusLabels.isPrivate`), `tags` (`[]string` from header `tags[].label`), `followed` (`isFollowed`), `current_stage` and `current_stage_id` (the stages entry with `is_current_stage`, `name` and `id`; both null when none), `has_resume` (header `resume != null`), `custom_fields` (`{name: value}` from `details.customFields`, null values skipped).
+
+Raw passthroughs (`employment`, `education`, `websites`, custom field values) have every key ending `_path`, `_url`, `Path`, or `Url` removed at any depth; their element shapes are unverified (empty on the application captured 2026-10-09). Nothing from the header's `resume` object is emitted beyond its presence. A candidate_details without `candidateName` or a stages payload without `applicationStages` is `parse_error`.
 
 ### `application scorecards <app>...`
 
-Source: resolver, then `GET .../redesign/scorecards`. One row per scorecard:
+Source: resolver, then `GET .../redesign/scorecards` (`{scorecards, awaiting_feedback, candidate_attributes:{all, by_interviewer, by_stage}}`). One row per `scorecards[]` entry:
 
-`input`, `application_id`, `scorecard_id`, `interview` (verify live), `interviewer` (verify live), `submitted_at` (verify live), `overall_recommendation` (verify live), `body` (notes html), `body_text`, `attributes` (`[{name, rating}]`, verify live).
-
-### `application interviews <app>...`
-
-Source: resolver, then `GET .../redesign/stages` (the per-stage `tasks` carry interviews with times, interviewers, and scorecard state; `.../redesign/interviews` only lists kit options). One row per interview:
-
-`input`, `application_id`, `stage`, `stage_id`, `interview` (name), `interview_id` (verify live), `scheduled_at` (verify live), `interviewers` (verify live), `status` (verify live), `scorecard_submitted` (verify live).
-
-### `application activity <app>...`
-
-Source: resolver, then `GET .../redesign/activity_feed`. One row per entry:
-
-`input`, `application_id`, `activity_id` (from `activity_path`), `kind` (verify live), `author`, `created_at` (verify live), `body`, `body_text`.
+`input`, `application_id`, `scorecard_id` (`id`), `interview` (`interview_name`), `interviewer` (`interviewer_name`), `submitted_at` (`updated_at`, ISO 8601 with offset), `overall_recommendation` (string, e.g. `yes`), `edited`, `body` (`notes`, html), `body_text`, `attributes` (`candidate_attributes`, raw, paths stripped), `questions` (`scorecard_questions`, raw, paths stripped). `attributes` and `questions` were empty on the captured application; their element shapes are unverified. Zero scorecards is zero rows and a normal trailer; a payload without `scorecards` is `parse_error`.
 
 ### `application stages <app>...`
 
-Source: resolver, then `GET .../redesign/stages`. One row per stage:
+Source: resolver, then `GET .../redesign/stages`. One row per `applicationStages[]` entry, in server order:
 
-`input`, `application_id`, `stage_id`, `interview_stage_id` (`hpis_id`), `stage`, `order`, `is_current`, `app_reviewable`, `task_count`.
+`input`, `application_id`, `stage_id` (`id`), `interview_stage_id` (`hpis_id`), `stage` (`name`), `order`, `is_current` (`is_current_stage`), `app_reviewable`, `entered_at` (`entered_date`, ISO or null), `exited_at` (`exit_date`, ISO or null), `days_in_stage` (null when never entered), `task_count`, `tasks` (`[{type, status, name, action_time}]` from `tasks[].type`, `status`, `payload.name`, `action_time`; types seen `application_review` and `interview`, statuses `to_do` and `completed`).
+
+### `application interviews <app>...`
+
+Sources: resolver, `GET .../redesign/stages`, then for every stage in order `GET <stage_interviews_path>` (`/application_stages/<stage>/interviews/redesign`, a JSON array; `[]` for a stage without interviews, e.g. Offer). The stage `tasks` carry only names and scheduling paths, and `.../redesign/interviews` lists kit options, so neither is a source. One row per interview, stages in server order and interviews in server order within a stage:
+
+`input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview` (`name`), `interview_id` (`id`, null until scheduled), `interview_step_id` (`hiring_plan_interview_step_id`), `status` (string: `TO_BE_SCHEDULED`, `COLLECT_FEEDBACK`, `COMPLETE` seen), `scheduled_at` (`starts_at`, null allowed), `ends_at`, `location`, `video_provider` (`video_conferencing_provider`), `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]` from `interviewers[].display_name`, `user_id`, `needs_scorecard`, `scorecard.id`; `scorecard_id` null and `scorecard_submitted` false when `scorecard` is null), `scorecard_submitted` (true when any interviewer has a scorecard), `take_home_test`, `scorecard_only`, `priority`.
+
+`video_conferencing_join_url` and every path are never emitted. A stage without `stage_interviews_path` is `parse_error`.
+
+### `application activity <app>...`
+
+Source: resolver, then `GET .../redesign/activity_feed` (`{activity_feed, has_more}`). One row per entry, in server order:
+
+`input`, `application_id`, `activity_id` (`id`), `kind` (`type`: `activity`, `email`, `interview`, `note` seen), `author`, `created_at` (ISO), `subject` (null allowed), `visibility` (`admin_only_visible` or `publicly_visible`), `email_from`, `email_to`, `email_cc` (each omitted when empty), `body` (html), `body_text`.
+
+`activity_path`, `raw_body`, and the `interview` object are not emitted. When the feed's `has_more` is true the trailer carries `has_more: true` without a `next_cursor`: no pagination parameter for the feed is known.
 
 ## Decisions
 
@@ -217,4 +223,6 @@ Source: resolver, then `GET .../redesign/stages`. One row per stage:
 - 2026-10-09 `review list --stage` is validated by hand because Kong cannot express an optional enum.
 - 2026-10-09 `review list` `total` is `len(applications)`; the props' totals are strings and wrong live.
 - 2026-10-09 `--trace` keeps the query string. Consequence: no endpoint may ever carry a name or email in a query parameter.
+- 2026-10-09 `application interviews` reads each stage's `stage_interviews_path` instead of the stage `tasks`: live, tasks carry only `payload.name` and scheduling paths, while the per-stage endpoint has times, interviewers, status, and scorecards. One extra request per stage.
+- 2026-10-09 `application` commands treat 403 as fatal `forbidden` (the session cannot see candidate data at all), unlike `job` commands where it is an inline row. The activity feed's `has_more` surfaces on the trailer with no cursor.
 - 2026-10-08 Deferred: `dashboard tasks|interviews`, `user me|list`, `application notes`, `job list` filters other than status.
