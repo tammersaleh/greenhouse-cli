@@ -5,46 +5,49 @@
   <table class="decoy">
     <tr class="basic-info"><td>Not a candidate row</td></tr>
   </table>
-  <table class="candidates">
-    <thead>
-      <tr><th class="person-info-column">Candidate</th><th class="job-info-column">Job</th><th>Last activity</th></tr>
-    </thead>
-    <tbody>
-      <tr class="basic-info clickable candidate" data-person-id="1001">
-        <td class="checkbox-column"><input type="checkbox"></td>
-        <td class="person-info-column">
-          <a href="/people/1001?application_id=2001&amp;src=search">Alice Adams</a>
-          <p class="title">Example Corp</p>
-        </td>
-        <td class="job-info-column">
-          <div class="status"><a href="/plans/4563558006/candidates?in_stages=Application+Review">Application Review · Awaiting review</a></div>
-        </td>
-        <td class="activity-column">2 days ago</td>
-      </tr>
-      <tr class="basic-info clickable candidate">
-        <td class="checkbox-column"><input type="checkbox"></td>
-        <td class="person-info-column">
-          <a href="/people/1002?application_id=2002&amp;src=search"><span class="name">Bob Brown</span></a>
-          <p class="title">Example Labs</p>
-        </td>
-        <td class="job-info-column">
-          <p class="job">Example Engineer</p>
-          <div class="status"><a href="/x">Preliminary Phone Screen · Interview scheduled</a></div>
-          <a class="submit-feedback-link" data-modal-path="/people/1002/applications/2002/submit_feedback_options" href="#">Submit feedback</a>
-        </td>
-        <td class="activity-column">today</td>
-      </tr>
-      <tr class="basic-info clickable candidate">
-        <td class="checkbox-column"><input type="checkbox"></td>
-        <td class="person-info-column">
-          <a href="/people/1003?application_id=2003&amp;src=search">Carol Chen</a>
-        </td>
-        <td class="job-info-column">
-          <div class="status"><a href="/y">Offer</a></div>
-        </td>
-        <td class="activity-column">yesterday</td>
-      </tr>
-    </tbody>
+  <table>
+    <tr class="table-header">
+      <td class="table-header-item table-header-checkbox-column"></td>
+      <td class="table-header-item table-header-name-column">Name</td>
+      <td class="table-header-item">Job</td>
+    </tr>
+  </table>
+  <table class="person" application="2001" person="1001" data-provides="application_row" data-provides-for="2001" current-interview-stage-id="7001" candidate_hiring_plan="4563558006">
+    <tr class="basic-info clickable candidate">
+      <td class="bulk-action-item-container"><label><input class="bulk-checkbox" type="checkbox"/></label></td>
+      <td class="person-info-column" href="/people/1001?application_id=2001&amp;src=search">
+        <p class="name pii-blur" data-amp-mask><a href="/people/1001?application_id=2001&amp;src=search">Alice Adams</a></p>
+        <p class="title">Example Corp</p>
+      </td>
+      <td class="job-info-column" href="/people/1001?application_id=2001">
+        <p class="job"></p>
+        <div class="status"><a href="/plans/4563558006/candidates?in_stages=Application+Review" class="toggle-interviews">Application Review<span style="padding-left: 4px; padding-right: 4px;">·</span>Awaiting review</a></div>
+      </td>
+    </tr>
+  </table>
+  <table class="person" person="1002" application="2002" current-interview-stage-id="7002">
+    <tr class="basic-info clickable candidate">
+      <td class="bulk-action-item-container"><input type="checkbox"></td>
+      <td class="person-info-column">
+        <a href="/people/1002?application_id=2002&amp;src=search"><span class="name">Bob Brown</span></a>
+        <p class="title">Example Labs</p>
+      </td>
+      <td class="job-info-column">
+        <p class="job">Example Engineer</p>
+        <div class="status"><a href="/x" class="toggle-interviews">Preliminary Phone Screen · Interview scheduled</a></div>
+        <div class="interview-kit-column"><div class="interview-kit-actions"><a modal_path="/people/1002/applications/2002/submit_feedback_options" class="submit-feedback-link" href="#">Select Interview Kit</a></div></div>
+      </td>
+    </tr>
+  </table>
+  <table class="person" application="2003" person="1003">
+    <tr class="basic-info clickable candidate">
+      <td class="person-info-column">
+        <a href="/people/1003?application_id=2003&amp;src=search">Carol Chen</a>
+      </td>
+      <td class="job-info-column">
+        <div class="status"><a href="/y">Offer</a></div>
+      </td>
+    </tr>
   </table>
   <nav class="pagination">
     <span class="current">1</span>

@@ -180,11 +180,10 @@ func TestCandidateAndReviewEndpoints(t *testing.T) {
 func TestNewReviewRows(t *testing.T) {
 	var props ReviewWrapperProps
 	if err := json.Unmarshal([]byte(`{"applications":[
-	 {"url":"/applications/review/app_review/2001/","person_id":"1001","candidate_name":"Alice Adams","applied_at":"2026-09-14","source":{"name":"Referral"}},
-	 {"url":"/applications/review/app_review/2002?x=1","person_id":1002.0,"full_name":"Bob Brown","source":{"display":"LinkedIn","name":"ignored"}},
-	 {"id":2003,"source":42},
-	 {"url":"/applications/review/app_review/not-a-number","id":"2004"}],
-	 "totalApplicationsWithFilter":9}`), &props); err != nil {
+	 {"id":2001,"person_id":1001,"url":"/applications/review/app_review/2001"},
+	 {"id":2002,"person_id":1002,"url":"/applications/review/app_review/2002"},
+	 {"id":2003,"person_id":1003,"url":"/applications/review/app_review/2003"}],
+	 "totalApplicationsWithFilter":"0","totalApplicationsWithoutFilter":"0","isFilteredView":false}`), &props); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := NewReviewRows(7, "application_review", &props)
@@ -192,21 +191,40 @@ func TestNewReviewRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []ReviewRow{
-		{JobID: 7, ReviewType: "application_review", ApplicationID: 2001, PersonID: ptr(1001), Name: "Alice Adams", AppliedAt: "2026-09-14", Source: "Referral", Position: 1, Total: 9},
-		{JobID: 7, ReviewType: "application_review", ApplicationID: 2002, PersonID: ptr(1002), Name: "Bob Brown", Source: "LinkedIn", Position: 2, Total: 9},
-		{JobID: 7, ReviewType: "application_review", ApplicationID: 2003, Position: 3, Total: 9},
-		{JobID: 7, ReviewType: "application_review", ApplicationID: 2004, Position: 4, Total: 9},
+		{JobID: 7, ReviewType: "application_review", ApplicationID: 2001, PersonID: 1001, Position: 1, Total: 3},
+		{JobID: 7, ReviewType: "application_review", ApplicationID: 2002, PersonID: 1002, Position: 2, Total: 3},
+		{JobID: 7, ReviewType: "application_review", ApplicationID: 2003, PersonID: 1003, Position: 3, Total: 3},
 	}
 	if string(mustJSON(rows)) != string(mustJSON(want)) {
 		t.Fatalf("rows:\n got %s\nwant %s", mustJSON(rows), mustJSON(want))
 	}
+}
 
+func TestNewReviewRowsEmptyQueue(t *testing.T) {
+	for _, in := range []string{
+		`{"applications":[],"totalApplicationsWithFilter":"0","totalApplicationsWithoutFilter":"0"}`,
+		`{"applications":[]}`,
+	} {
+		var props ReviewWrapperProps
+		if err := json.Unmarshal([]byte(in), &props); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := NewReviewRows(7, "hiring_manager_review", &props)
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("%s: want zero rows, got %v, %v", in, rows, err)
+		}
+	}
+}
+
+func TestNewReviewRowsErrors(t *testing.T) {
 	var pe *ParseError
 	for _, in := range []string{
-		`{"totalApplicationsWithFilter":1}`,
-		`{"applications":[]}`,
-		`{"applications":[{"url":"/applications/review/app_review/x"}],"totalApplicationsWithFilter":1}`,
-		`{"applications":[{"name":"Carol Chen"}],"totalApplicationsWithFilter":1}`,
+		`{}`,
+		`{"totalApplicationsWithFilter":"1"}`,
+		`{"applications":null}`,
+		`{"applications":[{"url":"/applications/review/app_review/2001","person_id":1}]}`,
+		`{"applications":[{"id":2001,"url":"/applications/review/app_review/2001"}]}`,
+		`{"applications":[{"id":2001,"person_id":1001},{"id":2002}]}`,
 	} {
 		var p ReviewWrapperProps
 		if err := json.Unmarshal([]byte(in), &p); err != nil {

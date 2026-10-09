@@ -42,12 +42,14 @@ func serveReview(f *fakeGreenhouse, tasks string, byStage map[string]string) {
 	})
 }
 
-const appReviewProps = `{"hiring_plan":{"id":4563558006},"applications":[
-  {"url":"/applications/review/app_review/2001","person_id":1001,"name":"Alice Adams","applied_date":"September 14, 2026","source":"LinkedIn"},
-  {"url":"/applications/review/app_review/2002","person_id":1002,"name":"Bob Brown","applied_date":"September 15, 2026","source":{"display":"Referral"}}],
-  "totalApplicationsWithFilter":2,"totalApplicationsWithoutFilter":5,"isFilteredView":true}`
+// appReviewProps mirrors the live shape: {id, person_id, url} entries and
+// string totals that read "0" even with entries queued.
+const appReviewProps = `{"hiring_plan":{"id":4563558006},"reviewable_stages":[{"name":"Application Review"},{"name":"Hiring Manager Review"}],"applications":[
+  {"id":2001,"person_id":1001,"url":"/applications/review/app_review/2001"},
+  {"id":2002,"person_id":1002,"url":"/applications/review/app_review/2002"}],
+  "totalApplicationsWithFilter":"0","totalApplicationsWithoutFilter":"0","isFilteredView":false}`
 
-const hmReviewProps = `{"applications":[{"url":"/applications/review/app_review/2003"}],"totalApplicationsWithFilter":7}`
+const hmReviewProps = `{"applications":[{"id":2003,"person_id":1003,"url":"/applications/review/app_review/2003"}],"totalApplicationsWithFilter":"0","totalApplicationsWithoutFilter":"0"}`
 
 func TestReviewListBothStages(t *testing.T) {
 	path := isolate(t)
@@ -62,18 +64,13 @@ func TestReviewListBothStages(t *testing.T) {
 		t.Fatalf("want 3 rows + one trailer, got %v", rows)
 	}
 	want := []map[string]any{
-		{"job_id": float64(4563558006), "review_type": "application_review", "application_id": float64(2001), "person_id": float64(1001), "name": "Alice Adams", "applied_at": "September 14, 2026", "source": "LinkedIn", "position": float64(1), "total": float64(2)},
-		{"job_id": float64(4563558006), "review_type": "application_review", "application_id": float64(2002), "person_id": float64(1002), "name": "Bob Brown", "applied_at": "September 15, 2026", "source": "Referral", "position": float64(2), "total": float64(2)},
-		{"job_id": float64(4563558006), "review_type": "hiring_manager_review", "application_id": float64(2003), "position": float64(1), "total": float64(7)},
+		{"job_id": float64(4563558006), "review_type": "application_review", "application_id": float64(2001), "person_id": float64(1001), "position": float64(1), "total": float64(2)},
+		{"job_id": float64(4563558006), "review_type": "application_review", "application_id": float64(2002), "person_id": float64(1002), "position": float64(2), "total": float64(2)},
+		{"job_id": float64(4563558006), "review_type": "hiring_manager_review", "application_id": float64(2003), "person_id": float64(1003), "position": float64(1), "total": float64(1)},
 	}
 	for i, w := range want {
 		if fmt.Sprint(rows[i]) != fmt.Sprint(w) {
 			t.Errorf("row %d:\n got %v\nwant %v", i, rows[i], w)
-		}
-	}
-	for _, k := range []string{"person_id", "name", "applied_at", "source"} {
-		if _, ok := rows[2][k]; ok {
-			t.Errorf("url-only entry must omit %s", k)
 		}
 	}
 	if m := meta(t, rows); m["has_more"] != false || m["error"] != nil {
@@ -150,8 +147,8 @@ func TestReviewListEmptyQueue(t *testing.T) {
 	f := newFakeGreenhouse(t)
 	loggedIn(t, f, path, "live-session")
 	serveReview(f, reviewTasksJSON, map[string]string{
-		"7423550006": `{"applications":[],"totalApplicationsWithFilter":0}`,
-		"7423551006": `{"applications":[],"totalApplicationsWithFilter":0}`,
+		"7423550006": `{"applications":[],"totalApplicationsWithFilter":"0","totalApplicationsWithoutFilter":"0"}`,
+		"7423551006": `{"applications":[]}`,
 	})
 	rows, _, err := run(t, f, "", "review", "list", "--job", "4563558006")
 	if err != nil {
@@ -178,7 +175,7 @@ func TestReviewListParseError(t *testing.T) {
 }
 
 func TestReviewListPropsWithoutApplications(t *testing.T) {
-	for _, props := range []string{`{}`, `{"applications":[]}`, `{"totalApplicationsWithFilter":0}`} {
+	for _, props := range []string{`{}`, `{"applications":null}`, `{"totalApplicationsWithFilter":"0","totalApplicationsWithoutFilter":"0"}`} {
 		path := isolate(t)
 		f := newFakeGreenhouse(t)
 		loggedIn(t, f, path, "live-session")

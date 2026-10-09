@@ -3,6 +3,7 @@ package greenhouse
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -12,8 +13,8 @@ func TestParseCandidateTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Candidate{
-		{PersonID: 1001, ApplicationID: 2001, Name: "Alice Adams", Company: "Example Corp", Stage: "Application Review", StatusText: "Awaiting review"},
-		{PersonID: 1002, ApplicationID: 2002, Name: "Bob Brown", Company: "Example Labs", Stage: "Preliminary Phone Screen", StatusText: "Interview scheduled", Job: "Example Engineer", InterviewKitPending: true},
+		{PersonID: 1001, ApplicationID: 2001, InterviewStageID: ptr(7001), Name: "Alice Adams", Company: "Example Corp", Stage: "Application Review", StatusText: "Awaiting review"},
+		{PersonID: 1002, ApplicationID: 2002, InterviewStageID: ptr(7002), Name: "Bob Brown", Company: "Example Labs", Stage: "Preliminary Phone Screen", StatusText: "Interview scheduled", Job: "Example Engineer", InterviewKitPending: true},
 		{PersonID: 1003, ApplicationID: 2003, Name: "Carol Chen", Stage: "Offer"},
 	}
 	if !reflect.DeepEqual(got.Rows, want) {
@@ -24,13 +25,32 @@ func TestParseCandidateTable(t *testing.T) {
 	}
 }
 
+// Rejected and hired rows put the status first: "<span class="status-*">Rejected</span> <date> · <Stage>".
+func TestParseCandidateTableStatusFirst(t *testing.T) {
+	got, err := ParseCandidateTable(fixture(t, "candidates_rejected.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Candidate{
+		{PersonID: 1005, ApplicationID: 2005, InterviewStageID: ptr(7005), Name: "Eve Evans", Company: "Example Inc", Stage: "Hiring Manager Review", StatusText: "Rejected Sep 30, 2026"},
+		{PersonID: 1006, ApplicationID: 2006, InterviewStageID: ptr(7006), Name: "Frank Foster", Stage: "Offer", StatusText: "Hired Oct 1, 2026"},
+		{PersonID: 1007, ApplicationID: 2007, Name: "Grace Green", StatusText: "Rejected"},
+	}
+	if !reflect.DeepEqual(got.Rows, want) {
+		t.Fatalf("rows:\n got %+v\nwant %+v", got.Rows, want)
+	}
+	if !reflect.DeepEqual(got.Pages, []int{1, 2}) {
+		t.Fatalf("pages: %v", got.Pages)
+	}
+}
+
 func TestParseCandidateTableEscaped(t *testing.T) {
 	got, err := ParseCandidateTable(fixture(t, "candidates_escaped.html"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []Candidate{{
-		PersonID: 1004, ApplicationID: 2004,
+		PersonID: 1004, ApplicationID: 2004, InterviewStageID: ptr(7004),
 		Name:    `Dana & Dee "DD" &lt;b&gt; Díaz 🌱`,
 		Company: "Example & Sons &lt;Ltd&gt;",
 		Stage:   "Hiring & Manager Review", StatusText: `Needs "decision"`,
@@ -54,16 +74,25 @@ func TestParseCandidateTableEmpty(t *testing.T) {
 }
 
 func TestParseCandidateTableErrors(t *testing.T) {
-	for _, tt := range []struct{ name, file string }{
-		{"no candidate table", "candidates_missing.html"},
-		{"row without numeric ids", "candidates_bad_row.html"},
-		{"person cells without the candidate row class", "candidates_rowless.html"},
+	for _, tt := range []struct{ name, file, want string }{
+		{"no header table", "candidates_missing.html", "no tr.table-header"},
+		{"row without numeric ids", "candidates_bad_row.html", "non-numeric person id"},
+		{"person table without the candidate row class", "candidates_rowless.html", "1 person tables but 0 candidate rows"},
+		{"person cells without tables or rows", "candidates_cells_only.html", "2 person cells but 0 person tables"},
+		{"application attribute disagrees with the link", "candidates_mismatch.html", `application="2999" disagrees`},
+		{"person attribute disagrees with the link", "candidates_mismatch_person.html", `person="1999" disagrees`},
+		{"non-numeric interview stage id", "candidates_bad_stage_id.html", `current-interview-stage-id="n/a"`},
+		{"two rows in one person table", "candidates_two_rows.html", "holds 2 candidate rows"},
+		{"candidate row outside a person table", "candidates_stray_row.html", "0 person tables but 1 candidate rows"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := ParseCandidateTable(fixture(t, tt.file))
 			var pe *ParseError
 			if !errors.As(err, &pe) {
 				t.Fatalf("want ParseError, got %v", err)
+			}
+			if !strings.Contains(pe.What, tt.want) {
+				t.Fatalf("want %q in %q", tt.want, pe.What)
 			}
 		})
 	}

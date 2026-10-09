@@ -103,11 +103,19 @@ type Form struct {
 const ReviewWrapperClass = "ApplicationReview.Wrapper"
 
 // ReviewWrapperProps is the subset of ApplicationReview.Wrapper props the CLI
-// reads. Both fields are pointers so a page that lacks them is a ParseError,
-// never an empty queue. Each application entry is kept raw: during
-// discovery only url was confirmed, and the row reader picks optional
-// fields by name.
+// reads. Applications is a pointer so a page that lacks the key is a
+// ParseError, never an empty queue; an empty queue is []. The props also
+// carry totalApplicationsWithFilter and totalApplicationsWithoutFilter, but
+// live they are JSON strings and read "0" with five entries queued, so the
+// CLI ignores them and counts applications instead.
 type ReviewWrapperProps struct {
-	Applications                *[]map[string]any `json:"applications"`
-	TotalApplicationsWithFilter *int              `json:"totalApplicationsWithFilter"`
+	Applications *[]ReviewApplication `json:"applications"`
+}
+
+// ReviewApplication is one applications[] entry: {id, person_id, url}, with
+// url = /applications/review/app_review/<id>. url is not read. Pointers so
+// an absent field is distinguishable from zero.
+type ReviewApplication struct {
+	ID       *int64 `json:"id"`
+	PersonID *int64 `json:"person_id"`
 }
