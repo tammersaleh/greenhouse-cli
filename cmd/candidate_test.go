@@ -11,8 +11,9 @@ import (
 
 // candidateRow renders one synthetic candidate entry in the live shape: a
 // table.person carrying the ids, holding a single tr.candidate. status is
-// the inner markup of div.status.
-func candidateRow(personID, appID int, name, company, status string, kit bool) string {
+// the inner markup of div.status. The submit-feedback-link is rendered on
+// every row, as live.
+func candidateRow(personID, appID int, name, company, status string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<table class="person" application="%d" person="%d" data-provides="application_row" data-provides-for="%d" current-interview-stage-id="%d" candidate_hiring_plan="4563558006">`, appID, personID, appID, 7000+appID-1000)
 	fmt.Fprintf(&b, `<tr class="basic-info clickable candidate"><td class="bulk-action-item-container"><input class="bulk-checkbox" type="checkbox"/></td><td class="person-info-column" href="/people/%d?application_id=%d&amp;src=search"><p class="name pii-blur"><a href="/people/%d?application_id=%d&amp;src=search">%s</a></p>`, personID, appID, personID, appID, name)
@@ -20,9 +21,7 @@ func candidateRow(personID, appID int, name, company, status string, kit bool) s
 		fmt.Fprintf(&b, `<p class="title">%s</p>`, company)
 	}
 	fmt.Fprintf(&b, `</td><td class="job-info-column"><p class="job"></p><div class="status">%s</div>`, status)
-	if kit {
-		b.WriteString(`<div class="interview-kit-column"><div class="interview-kit-actions"><a modal_path="/people/1/applications/1/submit_feedback_options" class="submit-feedback-link" href="#">Select Interview Kit</a></div></div>`)
-	}
+	b.WriteString(`<div class="interview-kit-column"><div class="interview-kit-actions"><a modal_path="/people/1/applications/1/submit_feedback_options" class="submit-feedback-link" href="#">Select Interview Kit</a></div></div>`)
 	b.WriteString(`</td></tr></table>`)
 	return b.String()
 }
@@ -83,9 +82,9 @@ func serveCandidatePages(f *fakeGreenhouse, jobID string, pages ...string) {
 }
 
 var threeCandidates = []string{
-	candidateRow(1001, 2001, "Alice Adams", "Example Corp", activeStatus("Application Review", "Awaiting review"), false),
-	candidateRow(1002, 2002, "Bob Brown", "Example Labs", activeStatus("Preliminary Phone Screen", "Interview scheduled"), true),
-	candidateRow(1003, 2003, "Carol Chen", "", activeStatus("Offer", ""), false),
+	candidateRow(1001, 2001, "Alice Adams", "Example Corp", activeStatus("Application Review", "Awaiting review")),
+	candidateRow(1002, 2002, "Bob Brown", "Example Labs", activeStatus("Preliminary Phone Screen", "Interview scheduled")),
+	candidateRow(1003, 2003, "Carol Chen", "", activeStatus("Offer", "")),
 }
 
 func TestCandidateListQuery(t *testing.T) {
@@ -138,9 +137,9 @@ func TestCandidateListRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{
-		{"job_id": float64(4563558006), "person_id": float64(1001), "application_id": float64(2001), "interview_stage_id": float64(8001), "name": "Alice Adams", "company": "Example Corp", "stage": "Application Review", "status_text": "Awaiting review", "interview_kit_pending": false},
-		{"job_id": float64(4563558006), "person_id": float64(1002), "application_id": float64(2002), "interview_stage_id": float64(8002), "name": "Bob Brown", "company": "Example Labs", "stage": "Preliminary Phone Screen", "status_text": "Interview scheduled", "interview_kit_pending": true},
-		{"job_id": float64(4563558006), "person_id": float64(1003), "application_id": float64(2003), "interview_stage_id": float64(8003), "name": "Carol Chen", "company": "", "stage": "Offer", "status_text": "", "interview_kit_pending": false},
+		{"job_id": float64(4563558006), "person_id": float64(1001), "application_id": float64(2001), "interview_stage_id": float64(8001), "name": "Alice Adams", "company": "Example Corp", "stage": "Application Review", "status_text": "Awaiting review"},
+		{"job_id": float64(4563558006), "person_id": float64(1002), "application_id": float64(2002), "interview_stage_id": float64(8002), "name": "Bob Brown", "company": "Example Labs", "stage": "Preliminary Phone Screen", "status_text": "Interview scheduled"},
+		{"job_id": float64(4563558006), "person_id": float64(1003), "application_id": float64(2003), "interview_stage_id": float64(8003), "name": "Carol Chen", "company": "", "stage": "Offer", "status_text": ""},
 	}
 	for i, w := range want {
 		if fmt.Sprint(rows[i]) != fmt.Sprint(w) {
@@ -155,7 +154,7 @@ func TestCandidateListRejectedRows(t *testing.T) {
 	f := newFakeGreenhouse(t)
 	loggedIn(t, f, path, "live-session")
 	serveCandidatePages(f, "4563558006", candidatesHTML([]string{
-		candidateRow(1005, 2005, "Eve Evans", "Example Inc", rejectedStatus("Sep 30, 2026", "Hiring Manager Review"), true),
+		candidateRow(1005, 2005, "Eve Evans", "Example Inc", rejectedStatus("Sep 30, 2026", "Hiring Manager Review")),
 	}))
 	rows, _, err := run(t, f, "", "candidate", "list", "--job", "4563558006", "--status", "rejected")
 	if err != nil {
@@ -341,7 +340,7 @@ func TestCandidateListFullPageNoLinks(t *testing.T) {
 	loggedIn(t, f, path, "live-session")
 	var many []string
 	for i := 0; i < 30; i++ {
-		many = append(many, candidateRow(1000+i, 2000+i, "Alice Adams", "Example Corp", activeStatus("Offer", "Pending"), false))
+		many = append(many, candidateRow(1000+i, 2000+i, "Alice Adams", "Example Corp", activeStatus("Offer", "Pending")))
 	}
 	serveCandidatePages(f, "4563558006", candidatesHTML(many))
 	rows, _, err := run(t, f, "", "candidate", "list", "--job", "4563558006", "--all")

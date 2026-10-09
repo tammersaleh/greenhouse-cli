@@ -163,7 +163,6 @@ type CandidateRow struct {
 	Company             string `json:"company"`
 	Stage               string `json:"stage"`
 	StatusText          string `json:"status_text"`
-	InterviewKitPending bool   `json:"interview_kit_pending"`
 }
 
 // NewCandidateRows maps parsed table rows to output rows.
@@ -174,7 +173,6 @@ func NewCandidateRows(jobID int64, cs []Candidate) []CandidateRow {
 			JobID: jobID, PersonID: c.PersonID, ApplicationID: c.ApplicationID,
 			InterviewStageID: c.InterviewStageID, Name: c.Name,
 			Company: c.Company, Stage: c.Stage, StatusText: c.StatusText,
-			InterviewKitPending: c.InterviewKitPending,
 		})
 	}
 	return rows

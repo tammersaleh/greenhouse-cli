@@ -60,7 +60,7 @@ greenhouse candidate list --job 4563558006 --stage "Offer" --all
 greenhouse candidate list --job 4563558006 --status rejected --cursor 2
 ```
 
-Greenhouse renders the candidate table 30 rows per page, so `--limit` is rejected. `--cursor N` is the page number, `--all` walks pages, and `has_more` comes from the page's pagination links. `--stage` is the stage display name exactly as Greenhouse shows it. Rows carry `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, `status_text`, and `interview_kit_pending`. For rejected and hired candidates `status_text` is the status and date ("Rejected Sep 30, 2026") and `stage` is the stage they left from.
+Greenhouse renders the candidate table 30 rows per page, so `--limit` is rejected. `--cursor N` is the page number, `--all` walks pages, and `has_more` comes from the page's pagination links. `--stage` is the stage display name exactly as Greenhouse shows it. Rows carry `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, and `status_text`. For rejected and hired candidates `status_text` is the status and date ("Rejected Sep 30, 2026") and `stage` is the stage they left from.
 
 ### Review queue
 

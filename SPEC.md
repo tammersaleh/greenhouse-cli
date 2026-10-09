@@ -153,7 +153,7 @@ Source: `GET /sdash/<job>/pipeline_tasks`. One row per job, flattened:
 
 Source: `GET /plans/<job>/candidates?hiring_plan_id=<job>&stage_status_id=<status>&type=all[&in_stages=<stage>]&sort=last_activity+desc[&page=N]`, server-rendered HTML: one header table (`tr.table-header`) then one `table.person` per candidate. Default `--status active`. `--stage` is the stage display name as Greenhouse shows it (the server filter is by name). Rows:
 
-`job_id`, `person_id`, `application_id`, `interview_stage_id` (`table.person[current-interview-stage-id]`, omitted when absent), `name`, `company` (`p.title`, verify live: may be current title), `stage`, `status_text`, `interview_kit_pending` (presence of `a.submit-feedback-link`; live this link is on every row, so the field is always true and is slated for removal in the next breaking release).
+`job_id`, `person_id`, `application_id`, `interview_stage_id` (`table.person[current-interview-stage-id]`, omitted when absent), `name`, `company` (`p.title`, verify live: may be current title), `stage`, `status_text`.
 
 `div.status` has two shapes. Active rows: `<Stage> · <status text>`. Rejected and hired rows lead with a `span.status-*` and read `<status text> · <Stage>`, e.g. `status_text` "Rejected Sep 30, 2026", `stage` "Hiring Manager Review". `status_text` is verbatim; no date is parsed out. The page is recognized by the header table: header and zero `table.person` is an empty result, no header is `parse_error`. A `table.person` whose `person`/`application` attributes disagree with its link ids is `parse_error`.
 

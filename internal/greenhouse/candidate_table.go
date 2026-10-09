@@ -24,7 +24,6 @@ type Candidate struct {
 	Stage               string
 	StatusText          string
 	Job                 string
-	InterviewKitPending bool
 }
 
 // CandidateTable is a parsed candidate list page: its rows and the page
@@ -146,7 +145,6 @@ func parseCandidateRow(table, tr *html.Node) (Candidate, error) {
 	if p := first(tr, func(n *html.Node) bool { return n.DataAtom == atom.P && hasClassAttr("job")(n) }); p != nil {
 		c.Job = text(p)
 	}
-	c.InterviewKitPending = first(tr, func(n *html.Node) bool { return n.DataAtom == atom.A && hasClassAttr("submit-feedback-link")(n) }) != nil
 	return c, nil
 }
 

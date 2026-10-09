@@ -14,7 +14,7 @@ func TestParseCandidateTable(t *testing.T) {
 	}
 	want := []Candidate{
 		{PersonID: 1001, ApplicationID: 2001, InterviewStageID: ptr(7001), Name: "Alice Adams", Company: "Example Corp", Stage: "Application Review", StatusText: "Awaiting review"},
-		{PersonID: 1002, ApplicationID: 2002, InterviewStageID: ptr(7002), Name: "Bob Brown", Company: "Example Labs", Stage: "Preliminary Phone Screen", StatusText: "Interview scheduled", Job: "Example Engineer", InterviewKitPending: true},
+		{PersonID: 1002, ApplicationID: 2002, InterviewStageID: ptr(7002), Name: "Bob Brown", Company: "Example Labs", Stage: "Preliminary Phone Screen", StatusText: "Interview scheduled", Job: "Example Engineer"},
 		{PersonID: 1003, ApplicationID: 2003, Name: "Carol Chen", Stage: "Offer"},
 	}
 	if !reflect.DeepEqual(got.Rows, want) {
