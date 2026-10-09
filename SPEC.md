@@ -57,7 +57,7 @@ Scorecard notes, activity bodies, and similar rich text arrive as HTML. They are
 
 Two models, by source:
 
-- JSON lists (`job list`): one request per page. `--limit N` caps a page where the endpoint supports it; `--cursor` resumes; `--all` walks every page and still emits one trailer.
+- JSON lists (`job list`): one request per page. `--cursor` resumes; `--all` walks every page and still emits one trailer. `--limit` is rejected with `invalid_flags` because the endpoint has no page-size parameter.
 - HTML lists (`candidate list`): the server renders fixed 30-row pages and ignores page-size parameters. `--cursor N` is the page number (1-based). `--all` walks pages. `--limit` is rejected with `invalid_flags` on these commands rather than silently returning a different page shape. Continuation is read from the pagination links in the page (`aria-label="Page N"`), never inferred from the row count.
 
 A trailer carrying `error` means the walk stopped early; `next_cursor` on it is the resume point only if the server accepted the cursor.
