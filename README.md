@@ -27,6 +27,13 @@ Reads the Greenhouse session cookie from Google Chrome. macOS asks once for acce
 pbpaste | greenhouse auth login --stdin
 ```
 
+Without `--profile`, every Chrome profile holding a Greenhouse session is validated over the network and the first that authenticates wins; `--profile "Profile 1"` pins one. Login validates the session with `GET /dashboard` and stores `_session_id` and your user id in `credentials.json` (mode 0600) under `os.UserConfigDir()/greenhouse-cli/`. Setting `GREENHOUSE_COOKIE` to a raw `Cookie:` header value overrides the file. `GREENHOUSE_CHROME_SAFE_STORAGE_PASSWORD` skips the keychain prompt.
+
+```bash
+greenhouse auth status    # validates over the network; exit 2 when dead
+greenhouse auth logout    # deletes credentials.json
+```
+
 The session is shared with Chrome and has no client-side expiry. When Greenhouse ends it server-side, commands exit 2 with `not_authed`; sign in again in Chrome and rerun `auth login --chrome`.
 
 ## Use

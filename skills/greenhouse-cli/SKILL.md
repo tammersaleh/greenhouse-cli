@@ -21,8 +21,20 @@ prompts for the macOS keychain and must not be run by an agent.
 
 ## Commands
 
-Not implemented yet. The target surface is in `SPEC.md`; this file fills in
-as commands land.
+Only `auth` and `version` are implemented so far. The target surface is in
+`SPEC.md`; this file fills in as commands land.
+
+### auth
+
+```bash
+greenhouse auth status    # validates the stored session over the network
+greenhouse auth logout
+```
+
+`auth status` prints `{user_id, auth_method, saved_at, path, source}` and
+exits 2 with `not_authed` when the session is dead or nothing is stored.
+`auth login` is for the user to run themselves (see above); never run
+`--chrome` from an agent.
 
 Global flags: `--fields a,b,c` projects rows (a missing field comes back as
 `null`); `--quiet`; `--timeout 2m`; `--trace` writes per-request diagnostics

@@ -6,7 +6,7 @@ Agent-first CLI for reading Greenhouse Recruiting as the logged-in user. The bin
 
 ## Status
 
-Scaffolded 2026-10-09: `version`, output package, mise/lint/goreleaser/release-please, SPEC.md. No Greenhouse code yet. Next: `auth`, `internal/api`, then the commands in SPEC.md order.
+Scaffolded 2026-10-09: `version`, output package, mise/lint/goreleaser/release-please, SPEC.md. Landed 2026-10-09: `internal/api` (client, retries, tracer), `internal/auth` (credentials file, Chrome reader), `internal/greenhouse` js-metadata extractor, `auth login|status|logout`. Next: `job list`, `job pipeline`, `job tasks`, then the rest in SPEC.md order.
 
 ## Greenhouse API notes
 
@@ -84,6 +84,7 @@ Private means real Greenhouse identifiers (job ids, stage ids, application ids, 
 - Credentials. Session cookies and tokens never land in the tree. Secrets live in 1Password and reach the shell via envsec (the `secrets` skill).
 - Candidate data. Names, emails, phone numbers, resumes, scorecard text, notes, and activity bodies are personnel data. They stay out of tests, fixtures, docs, commit bodies, and this file. Fixtures use synthetic people (Alice Adams, Bob Brown, Carol Chen, Example Corp, `@example.com`) and are hand-written, never sanitized captures. Record shapes and counts from live runs, never the words.
 - Resume and attachment URLs. `data_url`, `preview_path`, `/person_attachments/...` grant access to files; they never appear in output, traces, fixtures, or docs.
+- Query strings in traces. `--trace` logs the request path including its query string, so no endpoint may ever carry a name, email, or other personnel value in a query parameter. Numeric ids and stage names are fine. If one is unavoidable, strip it in the tracer first.
 
 Grep before committing when a live run fed the change: `git grep -niE '_session_id=|cookie:|person_attachments|@coreweave\.com'` should only match code paths and docs, never values.
 
@@ -201,17 +202,21 @@ GPG-signed commits and `mise run` commands require `dangerouslyDisableSandbox: t
 
 ```
 cmd/
-  root.go        # CLI struct, global flags, NewPrinter, ClassifyError
+  root.go        # CLI struct, global flags, Context (--timeout, --trace), credentials resolution, newClient, ClassifyError
   errors.go      # recoverable output.Error constructors
+  auth.go        # auth login|logout|status; validate() = GET /dashboard + greenhouse.UserID
   version.go
   greenhouse/    # main
-  (to add) auth.go, job.go, candidate.go, review.go, application.go, paginate.go
+  (to add) job.go, candidate.go, review.go, application.go, paginate.go
 internal/
   output/        # Printer (JSONL, --fields, epoch enrichment), Meta, Error (copied from lattice-cli)
-  (to add) api/        # HTTP client: cookie, headers, no-follow redirects, retry, ClassifyError, tracer
-  (to add) auth/       # credentials file, GREENHOUSE_COOKIE override, Chrome cookie decryption
-  (to add) greenhouse/ # endpoints.go, types.go, rows.go, react_props.go, candidate_table.go, status_ids.go, testdata/
-skills/greenhouse-cli/SKILL.md (to add)
+  api/           # Client (Get/GetJSON/GetHTML, ModeJSON|ModeHTML), typed errors + ClassifyError, tracer
+  auth/          # credentials.json, GREENHOUSE_COOKIE override, ChromeSessions (every profile, caller validates)
+  greenhouse/    # metadata.go (JSMetadata, UserID, ParseError), testdata/
+                 # (to add) endpoints.go, types.go, rows.go, react_props.go, candidate_table.go, status_ids.go
+skills/greenhouse-cli/SKILL.md
 ```
 
-Tests: `cmd/testhelpers_test.go` (to add) should hold `fakeGreenhouse`, an httptest server dispatching on path that serves synthetic JSON and HTML fixtures. Add a handler per endpoint.
+`api.Client.Get` returns a 2xx or a non-sign-in 3xx (the application resolver reads `Location` from one) and turns everything else into a typed error. Commands map `api.NotFoundError` to their own `*_not_found` code; `cmd.CLI.ClassifyError` is the fallback and also maps `greenhouse.ParseError`.
+
+Tests: `cmd/testhelpers_test.go` holds `fakeGreenhouse`, an httptest server dispatching on path. `isolate(t)` clears `GREENHOUSE_*` and redirects `HOME`/`XDG_CONFIG_HOME` to a temp dir so the real credentials file is never touched; `run(t, f, stdin, argv...)` parses argv with Kong and sets instant retries. The fake's `/dashboard` handler answers the js-metadata page for a session in `f.sessions` and the Devise redirect otherwise. Add a handler per endpoint with `f.handle(path, h)`.
