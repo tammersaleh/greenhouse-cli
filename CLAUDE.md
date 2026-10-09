@@ -158,6 +158,8 @@ Commit type is the release trigger, not a style choice:
 - `feat!:` / `BREAKING CHANGE:` footer. Anything that breaks a caller: removed or renamed flags, changed output shape, exit codes, behavior.
 - `chore:`, `docs:`, `test:`, `refactor:`, `perf:`, `style:`, `ci:` - no release.
 
+The config has no `bump-minor-pre-major`, so the 2026-10-09 `fix!:` cut 1.0.0 straight from 0.4.0. The CLI is now 1.x: a `!` commit bumps the major, so removing or renaming an output field is a 2.0.0 decision, not a casual cleanup.
+
 Rules: one type per commit (split mixed intent); never downgrade a type to avoid a release or upgrade one to force it; imperative subject under ~70 chars. The version number is never a reason to ask.
 
 Pushing a non-releasing commit to main after the release PR opens leaves that PR `BEHIND` and auto-merge never fires. Either push cleanup before the `feat:`/`fix:`, or when `gh pr view N --json mergeStateStatus` says `BEHIND`, run `gh pr update-branch N`.
