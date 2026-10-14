@@ -1,10 +1,10 @@
 # greenhouse-cli Specification
 
-A read-only, non-interactive CLI for Greenhouse Recruiting, built in Go. Designed for agents and automation. Primary job: let a hiring manager work their reqs (pipeline counts, candidates per stage, review queue, application detail, scorecards, interviews, activity) without a browser, seeing exactly what their own Greenhouse login sees.
+A non-interactive CLI for Greenhouse Recruiting, built in Go. Read-only except for the write commands listed under "Write commands". Designed for agents and automation. Primary job: let a hiring manager work their reqs (pipeline counts, candidates per stage, review queue, application detail, scorecards, interviews, activity) without a browser, seeing exactly what their own Greenhouse login sees.
 
 ## Design Principles
 
-- Read-only. The CLI never writes to Greenhouse. Advance, reject, skip, feedback, and notes endpoints exist in the web app; adding one is a decision recorded here first.
+- Read-only except for the write commands listed here, each a recorded decision. Today that list is `review feedback`. Advance, reject, skip, and notes endpoints exist in the web app; adding one is a decision recorded here first, never a flag added in passing.
 - Agent-first. JSONL output, no interactive prompts, deterministic.
 - Thin wrapper. One server page per call by default; `--all` walks pages. The caller controls data volume.
 - Resource-verb pattern: `greenhouse <resource> <verb> [flags]`, consistent with `gh`, `kubectl`, `slack`, `lattice`.
@@ -86,9 +86,13 @@ Two kinds of endpoint, both `GET` with the cookie:
 1. JSON endpoints. Sent with `Accept: application/json, text/javascript, */*; q=0.01` and `X-Requested-With: XMLHttpRequest`. `.json` suffixes and `format=json` are not honored; the exact paths in CLAUDE.md are used.
 2. HTML pages. Some data only exists server-rendered: react-rails components as `<div data-react-class="X" data-react-props="{json}">`, and the candidate list as a plain table. The HTML tokenizer decodes attribute entities once; nothing is unescaped a second time.
 
+Write commands `POST` JSON to the web app's own endpoints with the same cookie, the JSON `Accept`, `X-Requested-With: XMLHttpRequest`, `Content-Type: application/json`, and `X-CSRF-Token`. The token is read once per client from `<meta name="csrf-token">` on `GET /dashboard` (HTML); a dashboard without the meta is `parse_error`. Neither the token nor a request body ever appears in `--trace` output.
+
 Redirects are never followed. A `302` whose `Location` path (parsed as a URL; trailing slash and `.json` stripped) is `/users/sign_in` is `not_authed` (exit 2) with the hint `greenhouse auth login --chrome`. `401` is also `not_authed`. `403` is `forbidden` (exit 1): the session is valid but the user lacks permission. `404` is the resource's `*_not_found` error.
 
 Retries with exponential backoff, `Retry-After` honored: `429`, `502`/`503`/`504`, and an HTML body that positively identifies a Cloudflare challenge ("Just a moment..."). Any other HTML from a JSON endpoint is `parse_error`. Exhausting the retry budget on `429` or on a Cloudflare challenge is `rate_limited` (exit 3); exhausting it on `502`/`503`/`504` is `http_error` (exit 1).
+
+A `POST` follows the same retry policy, but before every attempt after the first the command runs an idempotency check against the server; when the check shows the write landed, the retry loop stops without posting again and the command reports that result. A non-2xx answer to a `POST` that is not auth, forbidden, not-found, or retryable is `http_error` whose `detail` carries a sanitized excerpt of the body: the JSON `error` or `message` field when the body is JSON, the text when it is plain text, nothing when it is HTML, capped at 200 bytes on a rune boundary. The excerpt is the server's own words and may quote the request; `GET` errors carry no excerpt.
 
 ### Application resolution
 
@@ -203,6 +207,30 @@ Source: resolver, then `GET .../redesign/activity_feed` (`{activity_feed, has_mo
 
 `activity_path`, `raw_body`, and the `interview` object are not emitted. When the feed's `has_more` is true the trailer carries `has_more: true` without a `next_cursor`: no pagination parameter for the feed is known.
 
+### Write commands
+
+The CLI is read-only except for the commands in this section. Each exists because of a Decisions entry below. None advances, rejects, skips, or moves an application.
+
+### `review feedback <app> --rating definitely_not|no|yes|strong_yes [--notes TEXT]`
+
+Leaves the Hiring Manager Review quick rating (the review page's "Leave feedback" button) with optional notes on one application. Exactly one application id; `--rating` is required and validated before any request (`invalid_flags`, no trailer). Ratings map to `candidate_rating_id` `1`, `2`, `3`, `4` in that order.
+
+Sources, in order:
+
+1. Preflight `GET /applications/review/app_review/<app>` (JSON). `{"skip":true}` without `app` is fatal `not_reviewable` (exit 1): the application is not in a reviewable stage. Any other non-redirect, non-retryable failure maps as the resolver does (`application_not_found`); `403` is `forbidden`, the sign-in redirect `not_authed`. From `app` the command reads `id`, `person_id`, `submit_scorecard_feedback_path` (used verbatim; absent is `parse_error`), and `current_scorecard` (null, or the user's existing quick-feedback scorecard: `id`, `candidate_rating_id`, `notes`, `updated_at`), which it snapshots.
+2. `GET /dashboard` for the CSRF token (once per client).
+3. `POST <submit_scorecard_feedback_path>` with body `{"candidate_rating_id":N,"notes":"...","notes_with_tags":"..."}`, `notes_with_tags` equal to `notes` (`""` when `--notes` is absent). Response `{"scorecard":{id, candidate_rating_id, notes, updated_at, ...}}`; a JSON response without `scorecard.id` is `parse_error`, and a `2xx` whose body is not JSON is `write_outcome_unknown` (the server accepted something, but what it stored cannot be read).
+
+Idempotency check (before each retry of the `POST`): re-`GET` the preflight endpoint. The write landed when `current_scorecard` is non-null, its `candidate_rating_id` equals the request, and it differs from the snapshot (the snapshot was null, the `id` differs, or `updated_at` is later). Then that scorecard is the result and no further `POST` is sent. If the budget runs out, the server answers any `5xx`, the connection or response read fails, the context is cancelled or expires, or the check itself fails, the command is fatal `write_outcome_unknown` (exit 1): the `POST` failed and whether it landed is unknown; the hint is `greenhouse application scorecards <app>`.
+
+One row:
+
+`input`, `application_id`, `person_id`, `scorecard_id` (`scorecard.id`), `rating` (`candidate_rating_id` mapped back to its name), `notes` (the server's `scorecard.notes`, not the request's), `submitted_at` (`scorecard.updated_at`).
+
+Error codes: `invalid_flags`, `invalid_application_id`, `application_not_found`, `not_reviewable`, `forbidden`, `not_authed`, `parse_error`, `http_error` (a `4xx` other than `401`/`403`/`404`, e.g. `422`, with sanitized detail), `write_outcome_unknown`. A failure while fetching the CSRF token happens before any `POST` and keeps its own code (`parse_error`, `not_authed`, `http_error`, `network_error`), never `write_outcome_unknown`.
+
+A second submission for the same application updates the existing quick-feedback scorecard rather than adding one (the review page replaces the entry with the same `id`; unverified live).
+
 ## Decisions
 
 - 2026-10-08 Transport: internal web-app endpoints with the Chrome session cookie. Harvest v3 list endpoints require Site Admin; the TA request for a credential went unanswered.
@@ -225,4 +253,11 @@ Source: resolver, then `GET .../redesign/activity_feed` (`{activity_feed, has_mo
 - 2026-10-09 `--trace` keeps the query string. Consequence: no endpoint may ever carry a name or email in a query parameter.
 - 2026-10-09 `application interviews` reads each stage's `stage_interviews_path` instead of the stage `tasks`: live, tasks carry only `payload.name` and scheduling paths, while the per-stage endpoint has times, interviewers, status, and scorecards. One extra request per stage.
 - 2026-10-09 `application` commands treat 403 as fatal `forbidden` (the session cannot see candidate data at all), unlike `job` commands where it is an inline row. The activity feed's `has_more` surfaces on the trailer with no cursor.
+- 2026-10-14 First write command. The design principle becomes "read-only except for the write commands listed in SPEC.md, each a recorded decision". `review feedback` is the only one.
+- 2026-10-14 `review feedback` lives under `review`, not `application`: the endpoint is in the review namespace and only works for applications in a reviewable stage.
+- 2026-10-14 `review feedback` takes exactly one application and requires `--rating`. No `--all`, no stdin batching, no notes-only submission, no confirmation prompt.
+- 2026-10-14 `review feedback` preflights with `GET /applications/review/app_review/<app>`; `{"skip":true}` is `not_reviewable` before any CSRF fetch or `POST`. The `POST`'s behaviour outside a reviewable stage is unknown and never exercised.
+- 2026-10-14 A `POST` retries under the normal policy with an idempotency check before each retry (re-read `current_scorecard`); an exhausted budget or a failed check is `write_outcome_unknown`, never a silent duplicate and never a false "failed".
+- 2026-10-14 CSRF token from `GET /dashboard` `<meta name="csrf-token">`, fetched once per client, sent as `X-CSRF-Token`. Rails only checks it on non-GET requests, so nothing read-only needed it.
+- 2026-10-14 `HTTPError` carries a sanitized `detail` excerpt (JSON `error`/`message`, or plain text, capped, never HTML) so a `422` on a `POST` says why without echoing a page.
 - 2026-10-08 Deferred: `dashboard tasks|interviews`, `user me|list`, `application notes`, `job list` filters other than status.
