@@ -11,11 +11,14 @@ import (
 	"github.com/tammersaleh/greenhouse-cli/internal/output"
 )
 
-// infoResult is what one input produced: its rows, and whether the server
-// said more exists than the rows show (no cursor is known for such feeds).
+// infoResult is what one input produced: its rows, whether the server
+// said more exists than the rows show (no cursor is known for such feeds),
+// and how many of the rows are inline errors, so a mixed result still
+// exits 1.
 type infoResult struct {
-	rows    []any
-	hasMore bool
+	rows       []any
+	hasMore    bool
+	errorCount int
 }
 
 // infoSpec describes an info command: one or more ids as arguments, every
@@ -37,7 +40,9 @@ type infoSpec struct {
 }
 
 // runInfo is the info-command loop. Recoverable failures become inline rows
-// and exit 1; a fatal one ends the run with a trailer that names it.
+// and exit 1; a fatal one ends the run with a trailer that names it. Rows
+// a fetch returns alongside its error are printed before the error is
+// handled.
 func runInfo(cli *CLI, inputs []string, spec infoSpec) error {
 	client, err := cli.NewClient()
 	if err != nil {
@@ -50,6 +55,16 @@ func runInfo(cli *CLI, inputs []string, spec infoSpec) error {
 	hasMore := false
 	for _, in := range inputs {
 		res, err := fetchInfo(ctx, client, in, spec)
+		// Rows a fetch produced before failing (files already written by
+		// application documents) are printed either way, so the output
+		// says what exists.
+		hasMore = hasMore || res.hasMore
+		errCount += res.errorCount
+		for _, row := range res.rows {
+			if err := p.PrintItem(row, spec.lead...); err != nil {
+				return err
+			}
+		}
 		if err != nil {
 			oErr := classifyInfoError(cli, spec, in, err)
 			errCount++
@@ -61,12 +76,6 @@ func runInfo(cli *CLI, inputs []string, spec infoSpec) error {
 				return err
 			}
 			continue
-		}
-		hasMore = hasMore || res.hasMore
-		for _, row := range res.rows {
-			if err := p.PrintItem(row, spec.lead...); err != nil {
-				return err
-			}
 		}
 	}
 	if err := p.PrintMeta(output.Meta{HasMore: hasMore, ErrorCount: errCount}); err != nil {

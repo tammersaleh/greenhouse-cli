@@ -11,14 +11,16 @@ import (
 )
 
 // ApplicationCmd groups application commands. Every subcommand takes
-// application ids, resolves each to its person once, and reads the
-// /redesign JSON endpoints with that pair.
+// application ids. All but documents resolve each to its person once and
+// read the /redesign JSON endpoints with that pair; documents is keyed by
+// application id alone.
 type ApplicationCmd struct {
 	Get        ApplicationGetCmd        `cmd:"" help:"Candidate and application detail."`
 	Scorecards ApplicationScorecardsCmd `cmd:"" help:"Submitted scorecards."`
 	Stages     ApplicationStagesCmd     `cmd:"" help:"Pipeline stages with entry and exit dates and open tasks."`
 	Interviews ApplicationInterviewsCmd `cmd:"" help:"Interviews per stage with schedule and scorecard state."`
 	Activity   ApplicationActivityCmd   `cmd:"" help:"Activity feed: notes, emails, stage moves."`
+	Documents  ApplicationDocumentsCmd  `cmd:"" help:"Attached files (resume, cover letter); --out downloads them."`
 }
 
 // ApplicationGetCmd prints one row per application.

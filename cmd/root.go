@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"io"
+	"net/http"
 	"os"
 	"runtime/debug"
 	"strings"
@@ -31,12 +32,14 @@ type CLI struct {
 	chromeDir       string
 	retryAttempts   int
 	retryBaseDelay  time.Duration
+	httpClient      *http.Client
+	downloadClient  *http.Client
 
 	Auth        AuthCmd        `cmd:"" help:"Manage the Greenhouse session."`
 	Job         JobCmd         `cmd:"" help:"Jobs: list, pipeline counts, task counts."`
 	Candidate   CandidateCmd   `cmd:"" help:"Candidates: list a job's candidate table."`
 	Review      ReviewCmd      `cmd:"" help:"Review queues: applications awaiting review."`
-	Application ApplicationCmd `cmd:"" help:"Applications: detail, scorecards, stages, interviews, activity."`
+	Application ApplicationCmd `cmd:"" help:"Applications: detail, scorecards, stages, interviews, activity, documents."`
 	Version     VersionCmd     `cmd:"" help:"Show version."`
 }
 
@@ -85,6 +88,12 @@ func (c *CLI) SetCredentialsPath(p string) { c.credentialsPath = p }
 
 // SetChromeDir overrides Chrome's user data dir for tests.
 func (c *CLI) SetChromeDir(p string) { c.chromeDir = p }
+
+// SetHTTPClients overrides the session and download transports for tests
+// (a TLS fake needs its certificate trusted). Either may be nil.
+func (c *CLI) SetHTTPClients(session, download *http.Client) {
+	c.httpClient, c.downloadClient = session, download
+}
 
 // SetRetry overrides the retry budget and first backoff for tests.
 func (c *CLI) SetRetry(attempts int, baseDelay time.Duration) {
@@ -155,6 +164,12 @@ func (c *CLI) newClient(sessionID string) *api.Client {
 	opts := []api.Option{api.WithVersion(resolveVersion(Version, debug.ReadBuildInfo))}
 	if c.retryAttempts > 0 {
 		opts = append(opts, api.WithRetry(c.retryAttempts, c.retryBaseDelay))
+	}
+	if c.httpClient != nil {
+		opts = append(opts, api.WithHTTPClient(c.httpClient))
+	}
+	if c.downloadClient != nil {
+		opts = append(opts, api.WithDownloadClient(c.downloadClient))
 	}
 	return api.New(c.APIURL, sessionID, opts...)
 }

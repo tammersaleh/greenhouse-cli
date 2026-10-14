@@ -53,8 +53,24 @@ type fakeGreenhouse struct {
 
 func newFakeGreenhouse(t *testing.T) *fakeGreenhouse {
 	t.Helper()
+	return newFake(t, false)
+}
+
+// newFakeGreenhouseTLS is the fake over TLS, for commands that only speak
+// https (presigned downloads). run trusts its certificate.
+func newFakeGreenhouseTLS(t *testing.T) *fakeGreenhouse {
+	t.Helper()
+	return newFake(t, true)
+}
+
+func newFake(t *testing.T, tls bool) *fakeGreenhouse {
+	t.Helper()
 	f := &fakeGreenhouse{t: t, handlers: map[string]http.HandlerFunc{}, sessions: map[string]int64{"live-session": testUserID}}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	start := httptest.NewServer
+	if tls {
+		start = httptest.NewTLSServer
+	}
+	f.srv = start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		f.mu.Lock()
@@ -185,6 +201,10 @@ func run(t *testing.T, f *fakeGreenhouse, stdin string, argv ...string) ([]map[s
 	cli.SetOutput(&out, &errw)
 	cli.SetInput(strings.NewReader(stdin))
 	cli.SetRetry(3, 0)
+	if f.srv.TLS != nil {
+		tr := f.srv.Client().Transport
+		cli.SetHTTPClients(&http.Client{Transport: tr}, &http.Client{Transport: tr})
+	}
 	cli.SetChromeDir(filepath.Join(os.Getenv("HOME"), "chrome"))
 	runErr := kctx.Run(&cli)
 	var rows []map[string]any

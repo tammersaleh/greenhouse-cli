@@ -74,6 +74,7 @@ type Response struct {
 type Client struct {
 	baseURL     string
 	http        *http.Client
+	download    *http.Client
 	sessionID   string
 	userAgent   string
 	maxAttempts int
@@ -89,6 +90,10 @@ type Option func(*Client)
 
 // WithHTTPClient replaces the transport. Redirects are never followed.
 func WithHTTPClient(h *http.Client) Option { return func(c *Client) { c.http = h } }
+
+// WithDownloadClient replaces the transport presigned downloads use. New
+// clears its cookie jar and disables redirects whatever is passed.
+func WithDownloadClient(h *http.Client) Option { return func(c *Client) { c.download = h } }
 
 // WithRetry sets the attempt budget and first backoff delay.
 func WithRetry(attempts int, baseDelay time.Duration) Option {
@@ -122,6 +127,16 @@ func New(baseURL, sessionID string, opts ...Option) *Client {
 		c.http = &http.Client{Timeout: 60 * time.Second}
 	}
 	c.http.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	// Presigned downloads never share the session: a separate client with
+	// no jar, and the cookie is only ever set by do, which this client
+	// never runs through.
+	if c.download == nil {
+		c.download = &http.Client{Timeout: 5 * time.Minute}
+	}
+	c.download.Jar = nil
+	c.download.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
 	return c
