@@ -4,6 +4,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,7 +15,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // DefaultBaseURL is the tenant host. --api-url overrides it.
@@ -30,7 +33,24 @@ const (
 	maxBody            = 32 << 20
 	signInPath         = "/users/sign_in"
 	challengeMarker    = "Just a moment..."
+	csrfPath           = "/dashboard"
+	maxDetail          = 200
 )
+
+// ErrAlreadyDone is returned by PostJSON when the beforeRetry check
+// reported that the write had already landed, so no further POST was sent.
+// The caller owns whatever the check observed.
+var ErrAlreadyDone = errors.New("write already landed")
+
+// NotSentError wraps a PostJSON failure that happened before any POST left
+// the client (encoding the body, fetching the CSRF token). The write
+// definitely did not happen. errors.As sees through it to the cause.
+type NotSentError struct {
+	Err error
+}
+
+func (e *NotSentError) Error() string { return e.Err.Error() }
+func (e *NotSentError) Unwrap() error { return e.Err }
 
 // Mode selects the request headers.
 type Mode int
@@ -59,6 +79,9 @@ type Client struct {
 	maxAttempts int
 	baseDelay   time.Duration
 	sleep       func(context.Context, time.Duration) error
+
+	csrfMu    sync.Mutex
+	csrfToken string
 }
 
 // Option configures a Client.
@@ -140,6 +163,74 @@ func (c *Client) GetHTML(ctx context.Context, path string) ([]byte, error) {
 // sign-in redirect are AuthError, 403 ForbiddenError, 404 NotFoundError,
 // 429/502/503/504 and Cloudflare challenge bodies are retried.
 func (c *Client) Get(ctx context.Context, path string, mode Mode) (*Response, error) {
+	return c.request(ctx, http.MethodGet, path, mode, nil, nil)
+}
+
+// PostJSON sends body as JSON to path with the XHR headers and the CSRF
+// token (fetched once per client from the dashboard) and decodes a 2xx into
+// out. Retries follow Get's policy, except that beforeRetry runs before
+// every attempt after the first: (true, nil) means the write already
+// landed, so the loop stops and returns ErrAlreadyDone without posting
+// again; a non-nil error aborts the loop and is returned as-is. A failure
+// before the first POST is a NotSentError. A non-2xx that survived
+// classification is an HTTPError whose Detail is a sanitized excerpt of
+// the body (GET leaves Detail empty). Neither the token nor the body
+// reaches the tracer.
+func (c *Client) PostJSON(ctx context.Context, path string, body any, out any, beforeRetry func(context.Context) (bool, error)) error {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return &NotSentError{Err: fmt.Errorf("encoding request body: %w", err)}
+	}
+	token, err := c.csrf(ctx)
+	if err != nil {
+		return &NotSentError{Err: err}
+	}
+	resp, err := c.request(ctx, http.MethodPost, path, ModeJSON, &postBody{payload: payload, csrfToken: token}, beforeRetry)
+	if err != nil {
+		return err
+	}
+	if resp.Status/100 != 2 {
+		return &HTTPError{Status: resp.Status, Endpoint: endpointOf(path), Detail: sanitizeDetail(resp)}
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(resp.Body, out); err != nil {
+		return &ParseError{Endpoint: endpointOf(path), Err: err}
+	}
+	return nil
+}
+
+// csrf returns the cached CSRF token, fetching it from the dashboard's
+// <meta name="csrf-token"> on first use. A dashboard without the meta is a
+// ParseError on /dashboard.
+func (c *Client) csrf(ctx context.Context) (string, error) {
+	c.csrfMu.Lock()
+	defer c.csrfMu.Unlock()
+	if c.csrfToken != "" {
+		return c.csrfToken, nil
+	}
+	page, err := c.GetHTML(ctx, csrfPath)
+	if err != nil {
+		return "", err
+	}
+	token, ok := parseCSRFToken(page)
+	if !ok {
+		return "", &ParseError{Endpoint: csrfPath, Err: errors.New("no <meta name=\"csrf-token\"> on the dashboard")}
+	}
+	c.csrfToken = token
+	return token, nil
+}
+
+// postBody is what a POST sends beyond the GET headers. Kept out of the
+// trace event by construction: request only logs method, path, and status.
+type postBody struct {
+	payload   []byte
+	csrfToken string
+}
+
+// request is the retry loop shared by Get and PostJSON.
+func (c *Client) request(ctx context.Context, method, path string, mode Mode, post *postBody, beforeRetry func(context.Context) (bool, error)) (*Response, error) {
 	endpoint := endpointOf(path)
 	var lastErr error
 	for attempt := 1; attempt <= c.maxAttempts; attempt++ {
@@ -147,11 +238,20 @@ func (c *Client) Get(ctx context.Context, path string, mode Mode) (*Response, er
 			if err := c.sleep(ctx, c.retryDelay(attempt-1, lastErr)); err != nil {
 				return nil, err
 			}
+			if beforeRetry != nil {
+				done, err := beforeRetry(ctx)
+				if err != nil {
+					return nil, err
+				}
+				if done {
+					return nil, ErrAlreadyDone
+				}
+			}
 		}
 		start := time.Now()
-		resp, doErr := c.do(ctx, path, mode)
+		resp, doErr := c.do(ctx, method, path, mode, post)
 		ev := map[string]any{
-			"method": http.MethodGet, "path": path, "attempt": attempt,
+			"method": method, "path": path, "attempt": attempt,
 			"latency_ms": time.Since(start).Milliseconds(),
 		}
 		if resp != nil {
@@ -182,7 +282,11 @@ func (c *Client) Get(ctx context.Context, path string, mode Mode) (*Response, er
 			lastErr = &retryable{status: resp.Status, retryAfter: retryAfterFrom(resp.Header)}
 			continue
 		case resp.Status >= 400:
-			return nil, &HTTPError{Status: resp.Status, Endpoint: endpoint}
+			he := &HTTPError{Status: resp.Status, Endpoint: endpoint}
+			if post != nil {
+				he.Detail = sanitizeDetail(resp)
+			}
+			return nil, he
 		}
 		return resp, nil
 	}
@@ -205,12 +309,20 @@ func RetryableStatus(status int) bool {
 	return false
 }
 
-func (c *Client) do(ctx context.Context, path string, mode Mode) (*Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+func (c *Client) do(ctx context.Context, method, path string, mode Mode, post *postBody) (*Response, error) {
+	var reqBody io.Reader
+	if post != nil {
+		reqBody = bytes.NewReader(post.payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reqBody)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", c.userAgent)
+	if post != nil {
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CSRF-Token", post.csrfToken)
+	}
 	if mode == ModeJSON {
 		req.Header.Set("Accept", "application/json, text/javascript, */*; q=0.01")
 		req.Header.Set("X-Requested-With", "XMLHttpRequest")
@@ -320,4 +432,43 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	case <-t.C:
 		return nil
 	}
+}
+
+// sanitizeDetail reduces an error body to something safe to print: the
+// JSON error or message field when the body is JSON, the text when it is
+// plain text, nothing when it is (or looks like) an HTML page. Capped at
+// maxDetail bytes.
+func sanitizeDetail(resp *Response) string {
+	body := bytes.TrimSpace(resp.Body)
+	if len(body) == 0 {
+		return ""
+	}
+	ct := resp.Header.Get("Content-Type")
+	var detail string
+	switch {
+	case strings.Contains(ct, "json") || body[0] == '{':
+		var m map[string]any
+		if json.Unmarshal(body, &m) != nil {
+			return ""
+		}
+		for _, k := range []string{"error", "message"} {
+			if v, ok := m[k].(string); ok && v != "" {
+				detail = v
+				break
+			}
+		}
+	case strings.Contains(ct, "html") || body[0] == '<':
+		return ""
+	default:
+		detail = string(body)
+	}
+	detail = strings.TrimSpace(detail)
+	if len(detail) > maxDetail {
+		cut := maxDetail
+		for cut > 0 && !utf8.RuneStart(detail[cut]) {
+			cut--
+		}
+		detail = detail[:cut]
+	}
+	return detail
 }

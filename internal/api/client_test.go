@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +20,7 @@ type seen struct {
 	Method string
 	URI    string
 	Header http.Header
+	Body   []byte
 }
 
 // fake serves scripted responses in order; the last one repeats.
@@ -33,8 +35,9 @@ func newFake(t *testing.T, responses ...func(w http.ResponseWriter)) *fake {
 	t.Helper()
 	f := &fake{responses: responses}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
-		f.requests = append(f.requests, seen{Method: r.Method, URI: r.URL.RequestURI(), Header: r.Header.Clone()})
+		f.requests = append(f.requests, seen{Method: r.Method, URI: r.URL.RequestURI(), Header: r.Header.Clone(), Body: body})
 		n := len(f.requests) - 1
 		f.mu.Unlock()
 		if n >= len(f.responses) {

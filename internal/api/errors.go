@@ -49,13 +49,19 @@ func (e *RateLimitError) Error() string {
 func (e *RateLimitError) Unwrap() error { return e.Err }
 
 // HTTPError is a status that is neither auth, not-found, nor retryable, or a
-// retryable 5xx after the budget ran out.
+// retryable 5xx after the budget ran out. Detail, when set, is a sanitized
+// excerpt of the response body (a JSON error field or plain text, capped,
+// never an HTML page).
 type HTTPError struct {
 	Status   int
 	Endpoint string
+	Detail   string
 }
 
 func (e *HTTPError) Error() string {
+	if e.Detail != "" {
+		return fmt.Sprintf("HTTP %d from %s: %s", e.Status, e.Endpoint, e.Detail)
+	}
 	return fmt.Sprintf("HTTP %d from %s", e.Status, e.Endpoint)
 }
 
