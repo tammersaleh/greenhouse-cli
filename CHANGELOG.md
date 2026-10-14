@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.3.0...v1.4.0) (2026-10-14)
+
+
+### Features
+
+* emit url on job, candidate, review, and application rows ([566d10f](https://github.com/tammersaleh/greenhouse-cli/commit/566d10f39f313d8a824519fe9fa10ab92fdee575))
+
 ## [1.3.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.2.1...v1.3.0) (2026-10-14)
 
 
