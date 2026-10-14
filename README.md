@@ -90,9 +90,13 @@ greenhouse application scorecards 54368141006     # one row per submitted scorec
 greenhouse application stages 54368141006         # one row per pipeline stage
 greenhouse application interviews 54368141006     # one row per interview, in stage order
 greenhouse application activity 54368141006       # notes, emails, stage moves
+greenhouse application documents 54368141006      # attached files: resume, cover letter, other
+greenhouse application documents 54368141006 --type resume --out ~/Downloads/candidates
 ```
 
 Every subcommand takes one or more application ids (from `candidate list` or `review list`), echoes each as `input`, and reports an unknown id inline as `application_not_found`. `get` carries contact details, source, tags, current stage, `has_resume`, and custom fields; resume links are never emitted. Scorecard notes and activity bodies arrive as HTML in `body` with a plain-text `body_text`. `activity` sets `has_more` on the trailer when Greenhouse says the feed continues; there is no way to page it yet.
+
+`documents` lists one row per attached file: `document_id`, `type` (`resume`, `cover_letter`, `other`), `extension`, `display_name`, `file_name`, `visibility`, `virus_status`, `stage_name`, `from_profile`. No URL is ever printed. With `--out DIR` each file is downloaded to `DIR/<application_id>-<type>-<document_id>.<extension>` (the directory is created if missing, reruns overwrite) and the row gains `path` and `bytes`. A file Greenhouse has not cleared (`virus_status` other than `no_virus_detected`) is reported inline as `document_not_downloadable` and never written; a download that fails is `download_failed`. Either bumps `error_count` and exits 1 while the rest of the run continues.
 
 ## Development
 

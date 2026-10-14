@@ -1,6 +1,6 @@
 ---
 name: greenhouse-cli
-description: "Read Tammer's Greenhouse hiring pipeline: his reqs, candidates per stage, the HM review queue, and per-application detail (contact, stages, scorecards, interviews, activity), and leave his quick review rating on an application. Load this BEFORE running any `greenhouse` command - the CLI has its own grammar (`greenhouse job pipeline <job>`, `greenhouse candidate list --job <id>`), not Greenhouse URL paths. Reach for it on any question about who is in a req, what stage they are in, what is waiting on Tammer, or what happened with a candidate."
+description: "Read Tammer's Greenhouse hiring pipeline: his reqs, candidates per stage, the HM review queue, and per-application detail (contact, stages, scorecards, interviews, activity, attached documents with download), and leave his quick review rating on an application. Load this BEFORE running any `greenhouse` command - the CLI has its own grammar (`greenhouse job pipeline <job>`, `greenhouse candidate list --job <id>`), not Greenhouse URL paths. Reach for it on any question about who is in a req, what stage they are in, what is waiting on Tammer, or what happened with a candidate."
 argument-hint: ""
 allowed-tools:
   - Bash(greenhouse *)
@@ -64,6 +64,7 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 | Interviews, scheduled or not | `greenhouse application interviews <app>...` | `input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview`, `interview_id`, `interview_step_id`, `status`, `scheduled_at`, `ends_at`, `location`, `video_provider`, `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]`), `scorecard_submitted`, `take_home_test`, `scorecard_only`, `priority` |
 | Submitted scorecards | `greenhouse application scorecards <app>...` | `input`, `application_id`, `scorecard_id`, `interview`, `interviewer`, `submitted_at`, `overall_recommendation`, `edited`, `body`, `body_text`, `attributes`, `questions` |
 | Leave a review rating (writes) | `greenhouse review feedback <app> --rating definitely_not\|no\|yes\|strong_yes [--notes TEXT]` | `input`, `application_id`, `person_id`, `scorecard_id`, `rating`, `notes`, `submitted_at` |
+| Attached files, optionally downloaded | `greenhouse application documents <app>... [--type resume\|cover_letter\|other] [--out DIR]` | `input`, `application_id`, `document_id`, `type`, `extension`, `display_name`, `file_name`, `visibility`, `virus_status`, `stage_name`, `from_profile`, plus `path` and `bytes` with `--out` |
 | Activity feed | `greenhouse application activity <app>...` | `input`, `application_id`, `activity_id`, `kind` (`activity`, `email`, `interview`, `note`), `author`, `created_at`, `subject`, `visibility`, `email_from`, `email_to`, `email_cc`, `body`, `body_text` |
 
 `candidate list` defaults to `--status active`, 30 rows per page.
@@ -119,7 +120,12 @@ What is scheduled: `greenhouse application interviews <app>` and filter on
   application's instance of that stage. `interview_step_id` is one
   interview within a stage. Join on `interview_stage_id` across commands.
 - Resume and attachment URLs are never emitted; `has_resume` is the only
-  signal. Join URLs for video calls are stripped too.
+  signal on `application get`. To read a resume, run `greenhouse application
+  documents <app> --type resume --out DIR` and open the `path` in the row.
+  Files are named `<app>-<type>-<id>.<ext>` and reruns overwrite them. A
+  `document_not_downloadable` row means Greenhouse has not virus-cleared the
+  file; a `download_failed` row means rerun. Join URLs for video calls are
+  stripped too.
 - `job list` fits on one page in practice; `--all` is harmless.
 - `review list` `total` is the count of entries in that queue, computed
   client-side. Greenhouse's own totals on the page are wrong.
