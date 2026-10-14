@@ -80,7 +80,10 @@ func signInResp() http.HandlerFunc {
 }
 
 // echoFeedback answers the POST with a scorecard carrying the request's
-// rating and notes, id 55, as the live endpoint is assumed to.
+// rating and notes, id 55, in the live-verified shape. Because body is
+// built from the same notes, a row equal to the request proves nothing
+// about which field the row reads; TestReviewFeedbackRowCarriesServerValues
+// does that.
 func echoFeedback(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Rating int    `json:"candidate_rating_id"`
@@ -254,6 +257,8 @@ func TestReviewFeedbackNotes(t *testing.T) {
 			if body["candidate_rating_id"] != float64(2) || body["notes"] != tt.notes || body["notes_with_tags"] != tt.notes || len(body) != 3 {
 				t.Fatalf("body %v", body)
 			}
+			// The fake echoes the notes back, so this only checks the round trip
+			// survives the encoding; the field source is tested elsewhere.
 			if rows[0]["notes"] != tt.notes || rows[0]["rating"] != "no" {
 				t.Fatalf("row %v", rows[0])
 			}
@@ -265,18 +270,18 @@ func TestReviewFeedbackRowCarriesServerValues(t *testing.T) {
 	path := isolate(t)
 	f := newFakeGreenhouse(t)
 	loggedIn(t, f, path, "live-session")
-	// The server normalises notes and reports its own rating id; the row
-	// reads raw_body, submitted_at, and candidate_rating_id, not the request
-	// and not decision.key.
+	// The row reads raw_body, submitted_at, and candidate_rating_id: not the
+	// request, not body, not decision.key. Every candidate source carries a
+	// different value so the assertion pins the one the code uses.
 	serveFeedback(f, []http.HandlerFunc{jsonResp(200, preflightJSON("null"))},
-		[]http.HandlerFunc{jsonResp(200, `{"scorecard":{"id":56,"decision":{"key":"no","label":"No"},"body":"<p>server copy</p>","raw_body":"server copy","submitted_at":"2026-10-14T11:00:00-07:00","author":"Alice Adams","candidate_rating_id":1}}`)})
+		[]http.HandlerFunc{jsonResp(200, `{"scorecard":{"id":56,"decision":{"key":"no","label":"No"},"body":"<p>body copy</p>","raw_body":"raw copy","submitted_at":"2026-10-14T11:00:00-07:00","author":"Alice Adams","candidate_rating_id":1}}`)})
 	rows, _, err := run(t, f, "", "review", "feedback", "2001", "--rating", "yes", "--notes", "client copy")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]any{
 		"input": "2001", "application_id": float64(2001), "person_id": float64(1001), "scorecard_id": float64(56),
-		"rating": "definitely_not", "notes": "server copy", "submitted_at": "2026-10-14T11:00:00-07:00",
+		"rating": "definitely_not", "notes": "raw copy", "submitted_at": "2026-10-14T11:00:00-07:00",
 	}
 	if fmt.Sprint(rows[0]) != fmt.Sprint(want) {
 		t.Fatalf("row\n got %v\nwant %v", rows[0], want)

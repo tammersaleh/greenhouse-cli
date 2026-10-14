@@ -75,11 +75,12 @@ func TestScorecardFeedbackRequestJSON(t *testing.T) {
 
 func TestNewReviewFeedbackRow(t *testing.T) {
 	id := int64(55)
-	row, err := NewReviewFeedbackRow("2001", 2001, 1001, &FeedbackScorecard{ID: &id, CandidateRatingID: 4, Body: "<p>Strong &amp; clear.</p>", RawBody: "Strong & clear.", SubmittedAt: "2026-10-14T10:00:00-07:00"})
+	// raw_body wins over body and passes through untouched, markup and all.
+	row, err := NewReviewFeedbackRow("2001", 2001, 1001, &FeedbackScorecard{ID: &id, CandidateRatingID: 4, Body: "<p>body text</p>", RawBody: "raw <b> & wins", SubmittedAt: "2026-10-14T10:00:00-07:00"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ReviewFeedbackRow{Input: "2001", ApplicationID: 2001, PersonID: 1001, ScorecardID: 55, Rating: "strong_yes", Notes: "Strong & clear.", SubmittedAt: "2026-10-14T10:00:00-07:00"}
+	want := ReviewFeedbackRow{Input: "2001", ApplicationID: 2001, PersonID: 1001, ScorecardID: 55, Rating: "strong_yes", Notes: "raw <b> & wins", SubmittedAt: "2026-10-14T10:00:00-07:00"}
 	if row != want {
 		t.Fatalf("got %+v\nwant %+v", row, want)
 	}
@@ -133,6 +134,8 @@ func TestFeedbackLanded(t *testing.T) {
 		{"same id, same submission", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, 3, false},
 		{"same id, earlier submission", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: late}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, 3, false},
 		{"same id, later submission, wrong rating", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 4, SubmittedAt: late}, 3, false},
+		{"same instant, different offset", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: "2026-10-14T17:00:00Z"}, 3, false},
+		{"later instant, different offset", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: "2026-10-14T17:00:00.001Z"}, 3, true},
 		{"unparseable timestamps that changed", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: "a"}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: "b"}, 3, true},
 		{"snapshot without id", &FeedbackScorecard{CandidateRatingID: 3}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3}, 3, true},
 	}
