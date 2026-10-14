@@ -55,12 +55,26 @@ type ReviewApp struct {
 }
 
 // FeedbackScorecard is the quick-feedback scorecard as the POST response
-// and current_scorecard carry it. Only the emitted fields are decoded.
+// and the preflight current_scorecard carry it (verified live 2026-10-14:
+// {id, decision:{key,label}, body, raw_body, submitted_at, author,
+// candidate_rating_id}). Only the emitted fields are decoded. RawBody is
+// the notes as submitted; Body wraps them in markup. decision.key names the
+// rating too, but the CLI maps candidate_rating_id and ignores it.
 type FeedbackScorecard struct {
 	ID                *int64 `json:"id"`
 	CandidateRatingID int    `json:"candidate_rating_id"`
-	Notes             string `json:"notes"`
-	UpdatedAt         string `json:"updated_at"`
+	Body              string `json:"body"`
+	RawBody           string `json:"raw_body"`
+	SubmittedAt       string `json:"submitted_at"`
+}
+
+// NotesText is the scorecard's notes as plain text: raw_body, or the text
+// of body when raw_body is empty or absent.
+func (sc *FeedbackScorecard) NotesText() string {
+	if sc.RawBody != "" {
+		return sc.RawBody
+	}
+	return BodyText(sc.Body)
 }
 
 // ScorecardFeedbackRequest is the POST body of submit_scorecard_feedback.
@@ -101,7 +115,7 @@ func NewReviewFeedbackRow(input string, appID, personID int64, sc *FeedbackScore
 	}
 	return ReviewFeedbackRow{
 		Input: input, ApplicationID: appID, PersonID: personID,
-		ScorecardID: *sc.ID, Rating: rating, Notes: sc.Notes, SubmittedAt: sc.UpdatedAt,
+		ScorecardID: *sc.ID, Rating: rating, Notes: sc.NotesText(), SubmittedAt: sc.SubmittedAt,
 	}, nil
 }
 
@@ -109,7 +123,7 @@ func NewReviewFeedbackRow(input string, appID, personID int64, sc *FeedbackScore
 // the preflight endpoint shows now, snapshot the one it showed before the
 // POST. The write landed when current exists with an id, carries the
 // requested rating, and differs from the snapshot (snapshot absent, a
-// different id, or a later updated_at).
+// different id, or a later submitted_at).
 func FeedbackLanded(snapshot, current *FeedbackScorecard, ratingID int) bool {
 	if current == nil || current.ID == nil || current.CandidateRatingID != ratingID {
 		return false
@@ -117,12 +131,12 @@ func FeedbackLanded(snapshot, current *FeedbackScorecard, ratingID int) bool {
 	if snapshot == nil || snapshot.ID == nil || *snapshot.ID != *current.ID {
 		return true
 	}
-	return updatedLater(current.UpdatedAt, snapshot.UpdatedAt)
+	return submittedLater(current.SubmittedAt, snapshot.SubmittedAt)
 }
 
-// updatedLater reports whether cur is strictly later than prev. Both are
+// submittedLater reports whether cur is strictly later than prev. Both are
 // compared as RFC 3339 when they parse; otherwise any change counts.
-func updatedLater(cur, prev string) bool {
+func submittedLater(cur, prev string) bool {
 	if cur == prev {
 		return false
 	}

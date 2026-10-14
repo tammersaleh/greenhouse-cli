@@ -50,9 +50,10 @@ func TestReviewAppResponseDecoding(t *testing.T) {
 		t.Fatalf("full: %+v %v", full.App, err)
 	}
 	var withCard ReviewAppResponse
-	err = json.Unmarshal([]byte(`{"app":{"id":2001,"person_id":1001,"current_scorecard":{"id":55,"candidate_rating_id":3,"notes":"Good fit for Example Corp.","updated_at":"2026-10-14T10:00:00-07:00"}}}`), &withCard)
-	if err != nil || withCard.App.CurrentScorecard == nil || *withCard.App.CurrentScorecard.ID != 55 || withCard.App.CurrentScorecard.CandidateRatingID != 3 {
-		t.Fatalf("with card: %+v %v", withCard.App, err)
+	err = json.Unmarshal([]byte(`{"app":{"id":2001,"person_id":1001,"current_scorecard":{"id":55,"decision":{"key":"yes","label":"Yes"},"body":"<p>Good fit for Example Corp.</p>","raw_body":"Good fit for Example Corp.","submitted_at":"2026-10-14T10:00:00-07:00","author":"Alice Adams","candidate_rating_id":3}}}`), &withCard)
+	sc := withCard.App.CurrentScorecard
+	if err != nil || sc == nil || *sc.ID != 55 || sc.CandidateRatingID != 3 || sc.RawBody != "Good fit for Example Corp." || sc.Body != "<p>Good fit for Example Corp.</p>" || sc.SubmittedAt != "2026-10-14T10:00:00-07:00" {
+		t.Fatalf("with card: %+v %v", sc, err)
 	}
 }
 
@@ -74,13 +75,31 @@ func TestScorecardFeedbackRequestJSON(t *testing.T) {
 
 func TestNewReviewFeedbackRow(t *testing.T) {
 	id := int64(55)
-	row, err := NewReviewFeedbackRow("2001", 2001, 1001, &FeedbackScorecard{ID: &id, CandidateRatingID: 4, Notes: "Strong.", UpdatedAt: "2026-10-14T10:00:00-07:00"})
+	row, err := NewReviewFeedbackRow("2001", 2001, 1001, &FeedbackScorecard{ID: &id, CandidateRatingID: 4, Body: "<p>Strong &amp; clear.</p>", RawBody: "Strong & clear.", SubmittedAt: "2026-10-14T10:00:00-07:00"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ReviewFeedbackRow{Input: "2001", ApplicationID: 2001, PersonID: 1001, ScorecardID: 55, Rating: "strong_yes", Notes: "Strong.", SubmittedAt: "2026-10-14T10:00:00-07:00"}
+	want := ReviewFeedbackRow{Input: "2001", ApplicationID: 2001, PersonID: 1001, ScorecardID: 55, Rating: "strong_yes", Notes: "Strong & clear.", SubmittedAt: "2026-10-14T10:00:00-07:00"}
 	if row != want {
 		t.Fatalf("got %+v\nwant %+v", row, want)
+	}
+
+	// notes comes from raw_body; without one it falls back to the body's text.
+	for name, sc := range map[string]FeedbackScorecard{
+		"empty raw_body": {ID: &id, CandidateRatingID: 2, Body: "<p>Line one</p><p>Line &amp; two</p>", RawBody: ""},
+		"no raw_body":    {ID: &id, CandidateRatingID: 2, Body: "<p>Line one</p><p>Line &amp; two</p>"},
+	} {
+		row, err := NewReviewFeedbackRow("2001", 2001, 1001, &sc)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if row.Notes != "Line one\nLine & two" {
+			t.Errorf("%s: notes %q", name, row.Notes)
+		}
+	}
+	row, err = NewReviewFeedbackRow("2001", 2001, 1001, &FeedbackScorecard{ID: &id, CandidateRatingID: 2})
+	if err != nil || row.Notes != "" || row.SubmittedAt != "" {
+		t.Fatalf("no notes at all: %+v %v", row, err)
 	}
 
 	var pe *ParseError
@@ -107,14 +126,14 @@ func TestFeedbackLanded(t *testing.T) {
 	}{
 		{"no current", nil, nil, 3, false},
 		{"current without id", nil, &FeedbackScorecard{CandidateRatingID: 3}, 3, false},
-		{"snapshot nil, current matches", nil, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, 3, true},
-		{"snapshot nil, rating differs", nil, &FeedbackScorecard{ID: &id55, CandidateRatingID: 2, UpdatedAt: early}, 3, false},
-		{"new id", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, &FeedbackScorecard{ID: &id56, CandidateRatingID: 3, UpdatedAt: early}, 3, true},
-		{"same id, later update", &FeedbackScorecard{ID: &id55, CandidateRatingID: 2, UpdatedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: late}, 3, true},
-		{"same id, same update", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, 3, false},
-		{"same id, earlier update", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: late}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, 3, false},
-		{"same id, later update, wrong rating", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 4, UpdatedAt: late}, 3, false},
-		{"unparseable timestamps that changed", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: "a"}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: "b"}, 3, true},
+		{"snapshot nil, current matches", nil, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, 3, true},
+		{"snapshot nil, rating differs", nil, &FeedbackScorecard{ID: &id55, CandidateRatingID: 2, SubmittedAt: early}, 3, false},
+		{"new id", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, &FeedbackScorecard{ID: &id56, CandidateRatingID: 3, SubmittedAt: early}, 3, true},
+		{"same id, later submission", &FeedbackScorecard{ID: &id55, CandidateRatingID: 2, SubmittedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: late}, 3, true},
+		{"same id, same submission", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, 3, false},
+		{"same id, earlier submission", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: late}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, 3, false},
+		{"same id, later submission, wrong rating", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 4, SubmittedAt: late}, 3, false},
+		{"unparseable timestamps that changed", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: "a"}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, SubmittedAt: "b"}, 3, true},
 		{"snapshot without id", &FeedbackScorecard{CandidateRatingID: 3}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3}, 3, true},
 	}
 	for _, tt := range tests {

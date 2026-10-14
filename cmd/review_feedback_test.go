@@ -3,11 +3,13 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
 	"github.com/tammersaleh/greenhouse-cli/internal/output"
 )
 
@@ -22,11 +24,19 @@ func preflightJSON(currentScorecard string) string {
 	return `{"app":{"id":2001,"person_id":1001,"applied_date":"2026-09-14","submit_scorecard_feedback_path":"` + feedbackSubmitPath + `","current_scorecard":` + currentScorecard + `,"scorecards_and_feedbacks":[]},"skip":false,"pending":false}`
 }
 
-// scorecardJSON is one quick-feedback scorecard as the server renders it.
-func scorecardJSON(id int64, rating int, notes, updatedAt string) string {
+// scorecardJSON is one quick-feedback scorecard as the live server renders
+// it (preflight current_scorecard and the POST response, verified
+// 2026-10-14): the notes as submitted in raw_body, wrapped in markup in body.
+func scorecardJSON(id int64, rating int, notes, submittedAt string) string {
+	key, _ := greenhouse.RatingName(rating)
+	body := ""
+	if notes != "" {
+		body = "<p>" + html.EscapeString(notes) + "</p>"
+	}
 	b, _ := json.Marshal(map[string]any{
-		"id": id, "candidate_rating_id": rating, "notes": notes, "notes_with_tags": notes,
-		"updated_at": updatedAt, "interviewer_name": "Alice Adams", "edit_path": "/scorecards/edit",
+		"id": id, "decision": map[string]string{"key": key, "label": strings.ToUpper(key)},
+		"body": body, "raw_body": notes, "submitted_at": submittedAt,
+		"author": "Alice Adams", "candidate_rating_id": rating,
 	})
 	return string(b)
 }
@@ -255,15 +265,46 @@ func TestReviewFeedbackRowCarriesServerValues(t *testing.T) {
 	path := isolate(t)
 	f := newFakeGreenhouse(t)
 	loggedIn(t, f, path, "live-session")
-	// The server normalises notes and reports its own rating id.
+	// The server normalises notes and reports its own rating id; the row
+	// reads raw_body, submitted_at, and candidate_rating_id, not the request
+	// and not decision.key.
 	serveFeedback(f, []http.HandlerFunc{jsonResp(200, preflightJSON("null"))},
-		[]http.HandlerFunc{jsonResp(200, `{"scorecard":`+scorecardJSON(56, 1, "server copy", "2026-10-14T11:00:00-07:00")+`}`)})
+		[]http.HandlerFunc{jsonResp(200, `{"scorecard":{"id":56,"decision":{"key":"no","label":"No"},"body":"<p>server copy</p>","raw_body":"server copy","submitted_at":"2026-10-14T11:00:00-07:00","author":"Alice Adams","candidate_rating_id":1}}`)})
 	rows, _, err := run(t, f, "", "review", "feedback", "2001", "--rating", "yes", "--notes", "client copy")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows[0]["notes"] != "server copy" || rows[0]["rating"] != "definitely_not" || rows[0]["scorecard_id"] != float64(56) || rows[0]["submitted_at"] != "2026-10-14T11:00:00-07:00" {
-		t.Fatalf("row %v", rows[0])
+	want := map[string]any{
+		"input": "2001", "application_id": float64(2001), "person_id": float64(1001), "scorecard_id": float64(56),
+		"rating": "definitely_not", "notes": "server copy", "submitted_at": "2026-10-14T11:00:00-07:00",
+	}
+	if fmt.Sprint(rows[0]) != fmt.Sprint(want) {
+		t.Fatalf("row\n got %v\nwant %v", rows[0], want)
+	}
+}
+
+func TestReviewFeedbackNotesFallBackToBodyText(t *testing.T) {
+	// A scorecard without raw_body yields its body's plain text as notes.
+	for name, sc := range map[string]string{
+		"empty raw_body":  `{"id":56,"body":"<p>Para &amp; one</p><p>Para two</p>","raw_body":"","submitted_at":"2026-10-14T11:00:00-07:00","candidate_rating_id":3}`,
+		"absent raw_body": `{"id":56,"body":"<p>Para &amp; one</p><p>Para two</p>","submitted_at":"2026-10-14T11:00:00-07:00","candidate_rating_id":3}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := isolate(t)
+			f := newFakeGreenhouse(t)
+			loggedIn(t, f, path, "live-session")
+			serveFeedback(f, []http.HandlerFunc{jsonResp(200, preflightJSON("null"))}, []http.HandlerFunc{jsonResp(200, `{"scorecard":`+sc+`}`)})
+			rows, _, err := run(t, f, "", "review", "feedback", "2001", "--rating", "yes", "--notes", "Para & one\nPara two")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rows[0]["notes"] != "Para & one\nPara two" || rows[0]["submitted_at"] != "2026-10-14T11:00:00-07:00" {
+				t.Fatalf("row %v", rows[0])
+			}
+			if _, ok := rows[0]["body"]; ok {
+				t.Fatalf("row leaks body: %v", rows[0])
+			}
+		})
 	}
 }
 
@@ -349,7 +390,7 @@ func TestReviewFeedbackMissingCSRFMeta(t *testing.T) {
 }
 
 func TestReviewFeedbackResponseWithoutScorecardID(t *testing.T) {
-	for _, body := range []string{`{}`, `{"scorecard":null}`, `{"scorecard":{"notes":"x","candidate_rating_id":3}}`} {
+	for _, body := range []string{`{}`, `{"scorecard":null}`, `{"scorecard":{"raw_body":"x","body":"<p>x</p>","submitted_at":"2026-10-14T11:00:00-07:00","candidate_rating_id":3}}`} {
 		path := isolate(t)
 		f := newFakeGreenhouse(t)
 		loggedIn(t, f, path, "live-session")
@@ -438,7 +479,7 @@ func TestReviewFeedbackRetryFindsLandedWrite(t *testing.T) {
 func TestReviewFeedbackRetryUpdatesExistingScorecard(t *testing.T) {
 	// A prior rating exists (id 55, "no"). The POST times out at the gateway;
 	// the check sees the same id with the requested rating and a later
-	// updated_at, so the write landed.
+	// submitted_at, so the write landed.
 	path := isolate(t)
 	f := newFakeGreenhouse(t)
 	loggedIn(t, f, path, "live-session")
