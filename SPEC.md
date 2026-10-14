@@ -117,6 +117,8 @@ Numeric status ids are tenant configuration, not Greenhouse constants. They live
 
 Rows never carry resume or attachment URLs (`downloadUrl`, `previewUrl`, `data_url`, `preview_path`, `/person_attachments/...`); the presence of a resume is `has_resume: true` and `application documents` lists and downloads files without ever printing a URL. Traces, errors, and hints carry paths and numeric ids only; the one request to a presigned host is traced as scheme, host, and path with the query string dropped (it carries the signature and the file name).
 
+The one URL a row may carry is `url`: a browser link to the Greenhouse page for the row, built by the CLI from `--api-url` and numeric ids, never copied from a server response. `greenhouse.PageURL` is the single place that builds it. Application rows link to `<api-url>/people/<person>?application_id=<app>`, the form Greenhouse itself uses in candidate-table links and in the `/applications/<app>` redirect (the server then 302s once more to `/people/<person>/applications/<app>/redesign`, the profile page; verified 2026-10-14). Job rows link to `<api-url>/sdash/<job>`, the job dashboard and the `href` that `/alljobs/list` returns. `StripPaths` keys off `_url`/`Url` suffixes and does not touch a key named `url`; keep it that way.
+
 ## Commands
 
 ### `version`
@@ -137,7 +139,7 @@ Error codes: `not_authed`, `missing_session_cookie` (stdin without `_session_id`
 
 Source: `GET /alljobs/list?showing=<status>[&page=N]`. Default `open`. Rows:
 
-`id`, `name`, `requisition_id`, `department`, `location`, `active_candidates`, `new_candidates`, `days_open`, `is_template`, `approval_pending`, `following`, `job_tags`, `role_tags`.
+`id`, `name`, `requisition_id`, `department`, `location`, `active_candidates`, `new_candidates`, `days_open`, `is_template`, `approval_pending`, `following`, `job_tags`, `role_tags`, `url` (`<api-url>/sdash/<id>`).
 
 Pagination: page 1 carries a trustworthy `total_count`; later pages have returned an empty `jobs` with a wrong `total_count`, so the walk stops on the first empty page and `has_more` is false once a page returns fewer rows than the previous one. `--limit` is not supported (the endpoint has no page-size parameter); it is rejected with `invalid_flags`.
 
@@ -157,7 +159,7 @@ Source: `GET /sdash/<job>/pipeline_tasks`. One row per job, flattened:
 
 Source: `GET /plans/<job>/candidates?hiring_plan_id=<job>&stage_status_id=<status>&type=all[&in_stages=<stage>]&sort=last_activity+desc[&page=N]`, server-rendered HTML: one header table (`tr.table-header`) then one `table.person` per candidate. Default `--status active`. `--stage` is the stage display name as Greenhouse shows it (the server filter is by name). Rows:
 
-`job_id`, `person_id`, `application_id`, `interview_stage_id` (`table.person[current-interview-stage-id]`, omitted when absent), `name`, `company` (`p.title`, verify live: may be current title), `stage`, `status_text`.
+`job_id`, `person_id`, `application_id`, `interview_stage_id` (`table.person[current-interview-stage-id]`, omitted when absent), `name`, `company` (`p.title`, verify live: may be current title), `stage`, `status_text`, `url` (`<api-url>/people/<person>?application_id=<app>`).
 
 `div.status` has two shapes. Active rows: `<Stage> · <status text>`. Rejected and hired rows lead with a `span.status-*` and read `<status text> · <Stage>`, e.g. `status_text` "Rejected Sep 30, 2026", `stage` "Hiring Manager Review". `status_text` is verbatim; no date is parsed out. The page is recognized by the header table: header and zero `table.person` is an empty result, no header is `parse_error`. A `table.person` whose `person`/`application` attributes disagree with its link ids is `parse_error`.
 
@@ -167,7 +169,7 @@ Source: `GET /plans/<job>/candidates?hiring_plan_id=<job>&stage_status_id=<statu
 
 Sources: `GET /sdash/<job>/pipeline_tasks` to map `--stage` to a `reviewPath` via `reviewableStages[].reviewType` (never by display name), then the `ApplicationReview.Wrapper` props on `GET /applications/review/app_review?hiring_plan_id=<job>&interview_stage_id=<id>`. Default: both reviewable stages, one trailer. Rows:
 
-`job_id`, `review_type`, `application_id` (`applications[].id`), `person_id` (`applications[].person_id`), `position` (1-based order in the queue), `total` (`len(applications)`).
+`job_id`, `review_type`, `application_id` (`applications[].id`), `person_id` (`applications[].person_id`), `position` (1-based order in the queue), `total` (`len(applications)`), `url` (`<api-url>/people/<person>?application_id=<app>`, built from the ids; `applications[].url` is never read).
 
 `applications[]` entries are exactly `{id, person_id, url}`; there is no name, date, or source in the props, so the caller uses `application get` for those. `totalApplicationsWithFilter` and `totalApplicationsWithoutFilter` are JSON strings and read `"0"` with five entries queued; the CLI ignores them. A props object without `applications` is `parse_error`; `[]` is an empty queue.
 
@@ -175,7 +177,7 @@ Sources: `GET /sdash/<job>/pipeline_tasks` to map `--stage` to a `reviewPath` vi
 
 Sources: resolver, then `GET /people/<person>/applications/<app>/redesign/candidate_details`, `.../redesign/application_details`, `GET /candidate_profiles/<person>/header?application_id=<app>`, `.../redesign/stages`. One row per input:
 
-`input`, `application_id`, `person_id`, `job_id` (header `jobId`), `job_name`, `job_location` (application_details `details.jobName`, `jobLocation`), `applied_at` (`details.applicationDate`, "September 14, 2026" as served) with `applied_at_iso` (`YYYY-MM-DD`) when it parses, `name` (`candidateName.full_name`), `first_name`, `last_name`, `preferred_name` (null allowed), `pronouns` (null allowed), `emails` (`[{type, value}]` from header `emails[].email_type.label` and `email_address`), `phones` (same from `phoneNumbers[].phone_type.label` and `phone_number`), `addresses` (`[{type, value}]` from candidate_details `details.addresses[].address_type_id.label` and `value`), `location` (null allowed), `company` and `title` (`details.currentJob`, each null allowed), `employment` (`details.employments`, raw), `education` (`details.educations`, raw), `websites` (`details.websites`, raw), `source` (header `statusLabels.source.display`), `is_referral`, `is_internal`, `is_agency` (`source.referral`, `internal`, `agency`), `is_private` (`statusLabels.isPrivate`), `tags` (`[]string` from header `tags[].label`), `followed` (`isFollowed`), `current_stage` and `current_stage_id` (the stages entry with `is_current_stage`, `name` and `id`; both null when none), `has_resume` (header `resume != null`), `custom_fields` (`{name: value}` from `details.customFields`, null values skipped).
+`input`, `application_id`, `person_id`, `job_id` (header `jobId`), `job_name`, `job_location` (application_details `details.jobName`, `jobLocation`), `applied_at` (`details.applicationDate`, "September 14, 2026" as served) with `applied_at_iso` (`YYYY-MM-DD`) when it parses, `name` (`candidateName.full_name`), `first_name`, `last_name`, `preferred_name` (null allowed), `pronouns` (null allowed), `emails` (`[{type, value}]` from header `emails[].email_type.label` and `email_address`), `phones` (same from `phoneNumbers[].phone_type.label` and `phone_number`), `addresses` (`[{type, value}]` from candidate_details `details.addresses[].address_type_id.label` and `value`), `location` (null allowed), `company` and `title` (`details.currentJob`, each null allowed), `employment` (`details.employments`, raw), `education` (`details.educations`, raw), `websites` (`details.websites`, raw), `source` (header `statusLabels.source.display`), `is_referral`, `is_internal`, `is_agency` (`source.referral`, `internal`, `agency`), `is_private` (`statusLabels.isPrivate`), `tags` (`[]string` from header `tags[].label`), `followed` (`isFollowed`), `current_stage` and `current_stage_id` (the stages entry with `is_current_stage`, `name` and `id`; both null when none), `has_resume` (header `resume != null`), `custom_fields` (`{name: value}` from `details.customFields`, null values skipped), `url` (`<api-url>/people/<person>?application_id=<app>`).
 
 Raw passthroughs (`employment`, `education`, `websites`, custom field values) have every key ending `_path`, `_url`, `Path`, or `Url` removed at any depth; their element shapes are unverified (empty on the application captured 2026-10-09). Nothing from the header's `resume` object is emitted beyond its presence. A candidate_details without `candidateName` or a stages payload without `applicationStages` is `parse_error`.
 
@@ -282,3 +284,4 @@ A second submission for the same application updates the existing quick-feedback
 - 2026-10-14 Download file names are `<app>-<type>-<id>.<ext>` with both server strings sanitized, never `file_name`: candidate-supplied names are unsafe as path components. The row carries `file_name` for a caller that wants to rename.
 - 2026-10-14 The presigned S3 request goes through a structurally separate cookie-less client and is traced as host and path only. A `virus_status` other than `no_virus_detected` is never written to disk.
 - 2026-10-14 Presigned downloads retry transient statuses (`429`, `5xx` listed above) on the same URL under the normal budget; `500` is retried here but not added to the Greenhouse policy. Nothing else is retried. Per-document failures are inline rows with the document's identity; `runInfo` gains a per-result error count so a mixed result exits 1.
+- 2026-10-14 Rows for jobs and applications carry `url`, a CLI-built browser link from `--api-url` and numeric ids. An agent reporting to Tammer guessed `app.greenhouse.io` and produced a 404; the CLI already knows the host. `url` is the only URL a row carries and the only exemption to the no-URLs rule; it never comes from a server field.
