@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,6 +33,10 @@ type seenRequest struct {
 	Accept    string
 	XHR       string
 	UserAgent string
+	// POST fields; empty on a GET.
+	ContentType string
+	CSRFToken   string
+	Body        string
 }
 
 // fakeGreenhouse is an httptest server dispatching on path. sessions maps
@@ -50,11 +55,15 @@ func newFakeGreenhouse(t *testing.T) *fakeGreenhouse {
 	t.Helper()
 	f := &fakeGreenhouse{t: t, handlers: map[string]http.HandlerFunc{}, sessions: map[string]int64{"live-session": testUserID}}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		f.mu.Lock()
 		f.requests = append(f.requests, seenRequest{
 			Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(),
 			Cookie: r.Header.Get("Cookie"), Accept: r.Header.Get("Accept"),
 			XHR: r.Header.Get("X-Requested-With"), UserAgent: r.Header.Get("User-Agent"),
+			ContentType: r.Header.Get("Content-Type"), CSRFToken: r.Header.Get("X-CSRF-Token"),
+			Body: string(body),
 		})
 		h, ok := f.handlers[r.URL.Path]
 		f.mu.Unlock()
@@ -85,8 +94,11 @@ func sessionOf(r *http.Request) string {
 	return c.Value
 }
 
-// dashboard serves the js-metadata page for a live session and the sign-in
-// redirect otherwise, like Devise.
+// testCSRFToken is the csrf-token meta the fake dashboard carries.
+const testCSRFToken = "synthetic-csrf-token"
+
+// dashboard serves the js-metadata page (with the csrf-token meta) for a
+// live session and the sign-in redirect otherwise, like Devise.
 func (f *fakeGreenhouse) dashboard(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	uid, ok := f.sessions[sessionOf(r)]
@@ -97,8 +109,10 @@ func (f *fakeGreenhouse) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, `<!DOCTYPE html><html><head><title>Dashboard</title>
+<meta name="csrf-param" content="authenticity_token" />
+<meta name="csrf-token" content="%s" />
 <script class="js-metadata" data-key="Greenhouse.userId" data-value="%d"></script>
-</head><body><div id="app"></div></body></html>`, uid)
+</head><body><div id="app"></div></body></html>`, testCSRFToken, uid)
 }
 
 func (f *fakeGreenhouse) count(path string) int {
@@ -111,6 +125,13 @@ func (f *fakeGreenhouse) count(path string) int {
 		}
 	}
 	return n
+}
+
+// seen returns a copy of every request so far.
+func (f *fakeGreenhouse) seen() []seenRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]seenRequest(nil), f.requests...)
 }
 
 func (f *fakeGreenhouse) last() seenRequest {
