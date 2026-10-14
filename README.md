@@ -50,7 +50,7 @@ greenhouse job pipeline 4563558006       # one row per stage with its active cou
 greenhouse job tasks 4563558006 4563559006
 ```
 
-`job list` takes `--status open|closed|all|draft` (default `open`). Greenhouse serves fixed pages, so `--limit` is rejected; `--all` walks every page. `job pipeline` and `job tasks` take one or more job ids, echo each as `input`, and report an unknown id inline as `job_not_found` (exit 1, `_meta.error_count`). Reviewable stages carry `interview_stage_id`.
+`job list` takes `--status open|closed|all|draft` (default `open`). Greenhouse serves fixed pages, so `--limit` is rejected; `--all` walks every page. Each row carries `url`, the job dashboard link (`<api-url>/sdash/<id>`). `job pipeline` and `job tasks` take one or more job ids, echo each as `input`, and report an unknown id inline as `job_not_found` (exit 1, `_meta.error_count`). Reviewable stages carry `interview_stage_id`.
 
 ### Candidates
 
@@ -60,7 +60,7 @@ greenhouse candidate list --job 4563558006 --stage "Offer" --all
 greenhouse candidate list --job 4563558006 --status rejected --cursor 2
 ```
 
-Greenhouse renders the candidate table 30 rows per page, so `--limit` is rejected. `--cursor N` is the page number, `--all` walks pages, and `has_more` comes from the page's pagination links. `--stage` is the stage display name exactly as Greenhouse shows it. Rows carry `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, and `status_text`. For rejected and hired candidates `status_text` is the status and date ("Rejected Sep 30, 2026") and `stage` is the stage they left from.
+Greenhouse renders the candidate table 30 rows per page, so `--limit` is rejected. `--cursor N` is the page number, `--all` walks pages, and `has_more` comes from the page's pagination links. `--stage` is the stage display name exactly as Greenhouse shows it. Rows carry `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, `status_text`, and `url` (the candidate profile, `<api-url>/people/<person>?application_id=<app>`). For rejected and hired candidates `status_text` is the status and date ("Rejected Sep 30, 2026") and `stage` is the stage they left from.
 
 ### Review queue
 
@@ -69,7 +69,7 @@ greenhouse review list --job 4563558006
 greenhouse review list --job 4563558006 --stage hiring_manager_review
 ```
 
-One row per application waiting in the job's review queues (`application_review`, `hiring_manager_review`, both by default): `application_id`, `person_id`, `position`, `total`. The queue carries nothing else; `application get` fills in the rest.
+One row per application waiting in the job's review queues (`application_review`, `hiring_manager_review`, both by default): `application_id`, `person_id`, `position`, `total`, `url` (the candidate profile). The queue carries nothing else; `application get` fills in the rest.
 
 ### Leaving feedback
 
@@ -94,7 +94,7 @@ greenhouse application documents 54368141006      # attached files: resume, cove
 greenhouse application documents 54368141006 --type resume --out ~/Downloads/candidates
 ```
 
-Every subcommand takes one or more application ids (from `candidate list` or `review list`), echoes each as `input`, and reports an unknown id inline as `application_not_found`. `get` carries contact details, source, tags, current stage, `has_resume`, and custom fields; resume links are never emitted. Scorecard notes and activity bodies arrive as HTML in `body` with a plain-text `body_text`. `activity` sets `has_more` on the trailer when Greenhouse says the feed continues; there is no way to page it yet.
+Every subcommand takes one or more application ids (from `candidate list` or `review list`), echoes each as `input`, and reports an unknown id inline as `application_not_found`. `get` carries contact details, source, tags, current stage, `has_resume`, custom fields, and `url` (the candidate profile, `<api-url>/people/<person>?application_id=<app>`); resume links are never emitted. `url` is the only link a row carries, built by the CLI from `--api-url` and the ids, never copied from Greenhouse. Scorecard notes and activity bodies arrive as HTML in `body` with a plain-text `body_text`. `activity` sets `has_more` on the trailer when Greenhouse says the feed continues; there is no way to page it yet.
 
 `documents` lists one row per attached file: `document_id`, `type` (`resume`, `cover_letter`, `other`), `extension`, `display_name`, `file_name`, `visibility`, `virus_status`, `stage_name`, `from_profile`. No URL is ever printed. With `--out DIR` each file is downloaded to `DIR/<application_id>-<type>-<document_id>.<extension>` (the directory is created if missing, reruns overwrite) and the row gains `path` and `bytes`. A file Greenhouse has not cleared (`virus_status` other than `no_virus_detected`) is reported inline as `document_not_downloadable` and never written; a download that fails is `download_failed`. Either bumps `error_count` and exits 1 while the rest of the run continues. Each file is written to a `.greenhouse-*.part` temp file in `DIR` and renamed on completion, so a killed run can leave one behind; delete it.
 

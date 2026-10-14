@@ -54,12 +54,12 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 
 | Task | Command | Row |
 |---|---|---|
-| My jobs | `greenhouse job list [--status open\|closed\|all\|draft] [--all]` | `id`, `name`, `requisition_id`, `department`, `location`, `active_candidates`, `new_candidates`, `days_open`, `is_template`, `approval_pending`, `following`, `job_tags`, `role_tags` |
+| My jobs | `greenhouse job list [--status open\|closed\|all\|draft] [--all]` | `id`, `name`, `requisition_id`, `department`, `location`, `active_candidates`, `new_candidates`, `days_open`, `is_template`, `approval_pending`, `following`, `job_tags`, `role_tags`, `url` |
 | Count per stage | `greenhouse job pipeline 4563558006` | `input`, `job_id`, `stage`, `order`, `count`, `reviewable`, `review_permitted`, `interview_stage_id` (reviewable stages only) |
 | What is waiting on the job | `greenhouse job tasks 4563558006` | `input`, `job_id`, `application_review_count`, `hiring_manager_review_count`, `needs_decision_all`, `needs_decision_mine`, `needs_interview_all`, `needs_interview_mine`, `interviews_today`, `scorecards_due`, `forms_to_send`, `forms`, `take_home_to_send`, `take_home_to_grade`, `offers_count`, `alerts_count` |
-| Candidates on a job | `greenhouse candidate list --job 4563558006 [--stage "Onsite"] [--status active\|rejected\|hired] [--cursor 2] [--all]` | `job_id`, `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, `status_text` |
-| Review queue | `greenhouse review list --job 4563558006 [--stage application_review\|hiring_manager_review]` | `job_id`, `review_type`, `application_id`, `person_id`, `position`, `total` |
-| Candidate and application detail | `greenhouse application get <app>...` | `input`, `application_id`, `person_id`, `job_id`, `job_name`, `job_location`, `applied_at`, `applied_at_iso`, `name`, `first_name`, `last_name`, `preferred_name`, `pronouns`, `emails`, `phones`, `addresses`, `location`, `company`, `title`, `employment`, `education`, `websites`, `source`, `is_referral`, `is_internal`, `is_agency`, `is_private`, `tags`, `followed`, `current_stage`, `current_stage_id`, `has_resume`, `custom_fields` |
+| Candidates on a job | `greenhouse candidate list --job 4563558006 [--stage "Onsite"] [--status active\|rejected\|hired] [--cursor 2] [--all]` | `job_id`, `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, `status_text`, `url` |
+| Review queue | `greenhouse review list --job 4563558006 [--stage application_review\|hiring_manager_review]` | `job_id`, `review_type`, `application_id`, `person_id`, `position`, `total`, `url` |
+| Candidate and application detail | `greenhouse application get <app>...` | `input`, `application_id`, `person_id`, `job_id`, `job_name`, `job_location`, `applied_at`, `applied_at_iso`, `name`, `first_name`, `last_name`, `preferred_name`, `pronouns`, `emails`, `phones`, `addresses`, `location`, `company`, `title`, `employment`, `education`, `websites`, `source`, `is_referral`, `is_internal`, `is_agency`, `is_private`, `tags`, `followed`, `current_stage`, `current_stage_id`, `has_resume`, `custom_fields`, `url` |
 | Stage history | `greenhouse application stages <app>...` | `input`, `application_id`, `stage_id`, `interview_stage_id`, `stage`, `order`, `is_current`, `app_reviewable`, `entered_at`, `exited_at`, `days_in_stage`, `task_count`, `tasks` (`[{type, status, name, action_time}]`) |
 | Interviews, scheduled or not | `greenhouse application interviews <app>...` | `input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview`, `interview_id`, `interview_step_id`, `status`, `scheduled_at`, `ends_at`, `location`, `video_provider`, `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]`), `scorecard_submitted`, `take_home_test`, `scorecard_only`, `priority` |
 | Submitted scorecards | `greenhouse application scorecards <app>...` | `input`, `application_id`, `scorecard_id`, `interview`, `interviewer`, `submitted_at`, `overall_recommendation`, `edited`, `body`, `body_text`, `attributes`, `questions` |
@@ -71,6 +71,10 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 `review list` defaults to both queues in one run. `application` verbs
 resolve `person_id` from the application id themselves; pass only
 application ids.
+
+When linking Tammer to a candidate or a job, paste the row's `url` verbatim.
+Never assemble a Greenhouse link yourself: the host is tenant-specific
+(`app.greenhouse.io` is a 404) and the CLI already built the right one.
 
 ## Writing: `review feedback`
 
