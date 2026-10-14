@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.1.1...v1.2.0) (2026-10-14)
+
+
+### Features
+
+* **api:** PostJSON with CSRF token, idempotency hook, sanitized detail ([35434a1](https://github.com/tammersaleh/greenhouse-cli/commit/35434a1e1acb2ed4504e67d5096be83ca4b84d9e))
+* **greenhouse:** quick-feedback shapes, rating table, FeedbackLanded ([064cd3b](https://github.com/tammersaleh/greenhouse-cli/commit/064cd3b04fd5d8f67cc03a91f5e6c5b0bbc94a13))
+* review feedback leaves a quick rating on one application ([016d50a](https://github.com/tammersaleh/greenhouse-cli/commit/016d50a5501147218e8491073eb43f02aa712026))
+
 ## [1.1.1](https://github.com/tammersaleh/greenhouse-cli/compare/v1.1.0...v1.1.1) (2026-10-09)
 
 
