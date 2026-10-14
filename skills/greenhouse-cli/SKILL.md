@@ -1,6 +1,6 @@
 ---
 name: greenhouse-cli
-description: "Read Tammer's Greenhouse hiring pipeline: his reqs, candidates per stage, the HM review queue, and per-application detail (contact, stages, scorecards, interviews, activity). Load this BEFORE running any `greenhouse` command - the CLI has its own grammar (`greenhouse job pipeline <job>`, `greenhouse candidate list --job <id>`), not Greenhouse URL paths. Reach for it on any question about who is in a req, what stage they are in, what is waiting on Tammer, or what happened with a candidate."
+description: "Read Tammer's Greenhouse hiring pipeline: his reqs, candidates per stage, the HM review queue, and per-application detail (contact, stages, scorecards, interviews, activity), and leave his quick review rating on an application. Load this BEFORE running any `greenhouse` command - the CLI has its own grammar (`greenhouse job pipeline <job>`, `greenhouse candidate list --job <id>`), not Greenhouse URL paths. Reach for it on any question about who is in a req, what stage they are in, what is waiting on Tammer, or what happened with a candidate."
 argument-hint: ""
 allowed-tools:
   - Bash(greenhouse *)
@@ -8,9 +8,11 @@ allowed-tools:
 
 # Greenhouse CLI
 
-Read-only CLI over Greenhouse's internal web-app API, authenticated with
-Tammer's Chrome session, so it sees exactly what his login sees. It never
-writes: no advancing, rejecting, feedback, notes, tags, or following.
+CLI over Greenhouse's internal web-app API, authenticated with Tammer's
+Chrome session, so it sees exactly what his login sees. Every command is
+read-only except `review feedback`, which leaves a quick rating with
+optional notes on one application. Nothing else writes: no advancing,
+rejecting, skipping, notes, tags, or following.
 
 ## Auth
 
@@ -61,12 +63,30 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 | Stage history | `greenhouse application stages <app>...` | `input`, `application_id`, `stage_id`, `interview_stage_id`, `stage`, `order`, `is_current`, `app_reviewable`, `entered_at`, `exited_at`, `days_in_stage`, `task_count`, `tasks` (`[{type, status, name, action_time}]`) |
 | Interviews, scheduled or not | `greenhouse application interviews <app>...` | `input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview`, `interview_id`, `interview_step_id`, `status`, `scheduled_at`, `ends_at`, `location`, `video_provider`, `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]`), `scorecard_submitted`, `take_home_test`, `scorecard_only`, `priority` |
 | Submitted scorecards | `greenhouse application scorecards <app>...` | `input`, `application_id`, `scorecard_id`, `interview`, `interviewer`, `submitted_at`, `overall_recommendation`, `edited`, `body`, `body_text`, `attributes`, `questions` |
+| Leave a review rating (writes) | `greenhouse review feedback <app> --rating definitely_not\|no\|yes\|strong_yes [--notes TEXT]` | `input`, `application_id`, `person_id`, `scorecard_id`, `rating`, `notes`, `submitted_at` |
 | Activity feed | `greenhouse application activity <app>...` | `input`, `application_id`, `activity_id`, `kind` (`activity`, `email`, `interview`, `note`), `author`, `created_at`, `subject`, `visibility`, `email_from`, `email_to`, `email_cc`, `body`, `body_text` |
 
 `candidate list` defaults to `--status active`, 30 rows per page.
 `review list` defaults to both queues in one run. `application` verbs
 resolve `person_id` from the application id themselves; pass only
 application ids.
+
+## Writing: `review feedback`
+
+`greenhouse review feedback <app> --rating yes [--notes "..."]` is the only
+command that changes Greenhouse. It submits the review page's "Leave
+feedback" quick rating on one application. It does not advance, reject, or
+skip the application, and it cannot be batched. Only run it when Tammer has
+said which application to rate and how; never infer a rating from a
+scorecard or resume. The application must be in a reviewable stage
+(`application_review` or `hiring_manager_review` in `review list`); otherwise
+the command exits 1 with `not_reviewable`.
+
+A second run on the same application updates the same scorecard rather than
+adding one. `write_outcome_unknown` (exit 1) means the POST failed after
+retries and the result is not known: run `greenhouse application scorecards
+<app>` and look for the quick-feedback scorecard before resubmitting.
+`notes` in the row is what the server stored, not what was sent.
 
 ## Recipes
 

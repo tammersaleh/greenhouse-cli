@@ -1,6 +1,6 @@
 # greenhouse-cli
 
-Read-only CLI for Greenhouse Recruiting, built for agents and automation. Pulls what your own Greenhouse login can see as JSONL: jobs, pipeline counts per stage, candidates per stage, the review queue, application detail, scorecards, interviews, activity.
+CLI for Greenhouse Recruiting, built for agents and automation. Pulls what your own Greenhouse login can see as JSONL: jobs, pipeline counts per stage, candidates per stage, the review queue, application detail, scorecards, interviews, activity. Read-only except for `review feedback`, which leaves a quick rating on an application in review.
 
 Greenhouse's public API cannot scope a credential to one hiring manager. The CLI speaks the web app's internal endpoints using your browser session cookie instead. Private repository.
 
@@ -70,6 +70,17 @@ greenhouse review list --job 4563558006 --stage hiring_manager_review
 ```
 
 One row per application waiting in the job's review queues (`application_review`, `hiring_manager_review`, both by default): `application_id`, `person_id`, `position`, `total`. The queue carries nothing else; `application get` fills in the rest.
+
+### Leaving feedback
+
+```bash
+greenhouse review feedback 54368141006 --rating yes
+greenhouse review feedback 54368141006 --rating strong_yes --notes "Strong systems background."
+```
+
+The one command that writes. It leaves the review page's quick rating (`definitely_not`, `no`, `yes`, `strong_yes`) with optional notes on one application, the same as the "Leave feedback" button. It does not advance, reject, or skip. The application must be in a reviewable stage; otherwise the command exits 1 with `not_reviewable`. The row carries `scorecard_id`, `rating`, `notes`, and `submitted_at` as the server stored them. Submitting again updates the same scorecard.
+
+If the POST fails in a way that leaves the result open (a gateway error after retries, a lost connection), the command exits 1 with `write_outcome_unknown`; check `greenhouse application scorecards <app>` before resubmitting.
 
 ### Applications
 

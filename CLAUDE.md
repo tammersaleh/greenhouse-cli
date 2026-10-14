@@ -96,9 +96,9 @@ Private means real Greenhouse identifiers (job ids, stage ids, application ids, 
 
 Grep before committing when a live run fed the change: `git grep -niE '_session_id=|cookie:|person_attachments|@coreweave\.com'` should only match code paths and docs, never values.
 
-## Design constraint: read-only
+## Design constraint: read-only except the write commands in SPEC.md
 
-The CLI never writes to Greenhouse. No advancing, rejecting, skipping, feedback, notes, tags, or following. If a write endpoint is ever needed, it is a `SPEC.md` decision first, not a flag added in passing.
+The CLI is read-only except for the commands SPEC.md lists under "Write commands", each backed by a Decisions entry. Today that is `review feedback` (quick rating with notes via `submit_scorecard_feedback_path`). No advancing, rejecting, skipping, notes, tags, or following. A new write endpoint is a `SPEC.md` decision first, not a flag added in passing, and it follows the `review feedback` pattern: preflight GET, CSRF via `api.Client.PostJSON`, idempotency check before each retry, `write_outcome_unknown` when the result cannot be established. Tests never POST to the live tenant; the fake in `cmd/testhelpers_test.go` records method, headers, and body.
 
 ## Output and error contract
 
