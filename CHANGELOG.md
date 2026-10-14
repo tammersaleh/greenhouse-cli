@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.2.1...v1.3.0) (2026-10-14)
+
+
+### Features
+
+* application documents lists and downloads attachments ([6d92324](https://github.com/tammersaleh/greenhouse-cli/commit/6d923247c477acb1fa4a0c87b330fef8a0ac0833))
+
 ## [1.2.1](https://github.com/tammersaleh/greenhouse-cli/compare/v1.2.0...v1.2.1) (2026-10-14)
 
 
