@@ -1,0 +1,127 @@
+package greenhouse
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+)
+
+func TestRatingMapping(t *testing.T) {
+	want := map[string]int{"definitely_not": 1, "no": 2, "yes": 3, "strong_yes": 4}
+	if len(Ratings) != len(want) {
+		t.Fatalf("Ratings = %v", Ratings)
+	}
+	for name, id := range want {
+		got, ok := RatingID(name)
+		if !ok || got != id {
+			t.Errorf("RatingID(%q) = %d %v, want %d", name, got, ok, id)
+		}
+		back, ok := RatingName(id)
+		if !ok || back != name {
+			t.Errorf("RatingName(%d) = %q %v, want %q", id, back, ok, name)
+		}
+	}
+	for _, bad := range []string{"", "Yes", "maybe", "1"} {
+		if _, ok := RatingID(bad); ok {
+			t.Errorf("RatingID(%q) accepted", bad)
+		}
+	}
+	for _, bad := range []int{0, 5, -1} {
+		if _, ok := RatingName(bad); ok {
+			t.Errorf("RatingName(%d) accepted", bad)
+		}
+	}
+}
+
+func TestReviewAppPath(t *testing.T) {
+	if got := ReviewAppPath(2001); got != "/applications/review/app_review/2001" {
+		t.Fatal(got)
+	}
+}
+
+func TestReviewAppResponseDecoding(t *testing.T) {
+	var skip ReviewAppResponse
+	if err := json.Unmarshal([]byte(`{"skip":true}`), &skip); err != nil || !skip.Skip || skip.App != nil {
+		t.Fatalf("skip: %+v %v", skip, err)
+	}
+	var full ReviewAppResponse
+	err := json.Unmarshal([]byte(`{"app":{"id":2001,"person_id":1001,"submit_scorecard_feedback_path":"/applications/review/app_review/2001/submit_scorecard_feedback","current_scorecard":null},"skip":false,"pending":false}`), &full)
+	if err != nil || full.App == nil || *full.App.ID != 2001 || *full.App.PersonID != 1001 || full.App.CurrentScorecard != nil {
+		t.Fatalf("full: %+v %v", full.App, err)
+	}
+	var withCard ReviewAppResponse
+	err = json.Unmarshal([]byte(`{"app":{"id":2001,"person_id":1001,"current_scorecard":{"id":55,"candidate_rating_id":3,"notes":"Good fit for Example Corp.","updated_at":"2026-10-14T10:00:00-07:00"}}}`), &withCard)
+	if err != nil || withCard.App.CurrentScorecard == nil || *withCard.App.CurrentScorecard.ID != 55 || withCard.App.CurrentScorecard.CandidateRatingID != 3 {
+		t.Fatalf("with card: %+v %v", withCard.App, err)
+	}
+}
+
+func TestScorecardFeedbackRequestJSON(t *testing.T) {
+	b, err := json.Marshal(ScorecardFeedbackRequest{CandidateRatingID: 4, Notes: "a \"b\"\n@c", NotesWithTags: "a \"b\"\n@c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"candidate_rating_id":4,"notes":"a \"b\"\n@c","notes_with_tags":"a \"b\"\n@c"}`
+	if string(b) != want {
+		t.Fatalf("got %s\nwant %s", b, want)
+	}
+	// An empty notes field is still sent as "", never omitted.
+	b, _ = json.Marshal(ScorecardFeedbackRequest{CandidateRatingID: 1})
+	if string(b) != `{"candidate_rating_id":1,"notes":"","notes_with_tags":""}` {
+		t.Fatalf("got %s", b)
+	}
+}
+
+func TestNewReviewFeedbackRow(t *testing.T) {
+	id := int64(55)
+	row, err := NewReviewFeedbackRow("2001", 2001, 1001, &FeedbackScorecard{ID: &id, CandidateRatingID: 4, Notes: "Strong.", UpdatedAt: "2026-10-14T10:00:00-07:00"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ReviewFeedbackRow{Input: "2001", ApplicationID: 2001, PersonID: 1001, ScorecardID: 55, Rating: "strong_yes", Notes: "Strong.", SubmittedAt: "2026-10-14T10:00:00-07:00"}
+	if row != want {
+		t.Fatalf("got %+v\nwant %+v", row, want)
+	}
+
+	var pe *ParseError
+	for name, sc := range map[string]*FeedbackScorecard{
+		"nil scorecard":  nil,
+		"missing id":     {CandidateRatingID: 3},
+		"unknown rating": {ID: &id, CandidateRatingID: 0},
+	} {
+		if _, err := NewReviewFeedbackRow("2001", 2001, 1001, sc); !errors.As(err, &pe) {
+			t.Errorf("%s: got %v, want ParseError", name, err)
+		}
+	}
+}
+
+func TestFeedbackLanded(t *testing.T) {
+	id55, id56 := int64(55), int64(56)
+	early, late := "2026-10-14T10:00:00-07:00", "2026-10-14T10:00:01-07:00"
+	tests := []struct {
+		name     string
+		snapshot *FeedbackScorecard
+		current  *FeedbackScorecard
+		rating   int
+		want     bool
+	}{
+		{"no current", nil, nil, 3, false},
+		{"current without id", nil, &FeedbackScorecard{CandidateRatingID: 3}, 3, false},
+		{"snapshot nil, current matches", nil, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, 3, true},
+		{"snapshot nil, rating differs", nil, &FeedbackScorecard{ID: &id55, CandidateRatingID: 2, UpdatedAt: early}, 3, false},
+		{"new id", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, &FeedbackScorecard{ID: &id56, CandidateRatingID: 3, UpdatedAt: early}, 3, true},
+		{"same id, later update", &FeedbackScorecard{ID: &id55, CandidateRatingID: 2, UpdatedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: late}, 3, true},
+		{"same id, same update", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, 3, false},
+		{"same id, earlier update", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: late}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, 3, false},
+		{"same id, later update, wrong rating", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: early}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 4, UpdatedAt: late}, 3, false},
+		{"unparseable timestamps that changed", &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: "a"}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3, UpdatedAt: "b"}, 3, true},
+		{"snapshot without id", &FeedbackScorecard{CandidateRatingID: 3}, &FeedbackScorecard{ID: &id55, CandidateRatingID: 3}, 3, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := FeedbackLanded(tt.snapshot, tt.current, tt.rating); got != tt.want {
+				t.Fatalf("got %v want %v", got, tt.want)
+			}
+		})
+	}
+}
