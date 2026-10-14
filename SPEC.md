@@ -115,7 +115,7 @@ Numeric status ids are tenant configuration, not Greenhouse constants. They live
 
 ### Privacy
 
-Rows never carry resume or attachment URLs (`data_url`, `preview_path`, `/person_attachments/...`); the presence of a resume is `has_resume: true`. Traces, errors, and hints carry paths and numeric ids only.
+Rows never carry resume or attachment URLs (`downloadUrl`, `previewUrl`, `data_url`, `preview_path`, `/person_attachments/...`); the presence of a resume is `has_resume: true` and `application documents` lists and downloads files without ever printing a URL. Traces, errors, and hints carry paths and numeric ids only; the one request to a presigned host is traced as scheme, host, and path with the query string dropped (it carries the signature and the file name).
 
 ## Commands
 
@@ -207,6 +207,22 @@ Source: resolver, then `GET .../redesign/activity_feed` (`{activity_feed, has_mo
 
 `activity_path`, `raw_body`, and the `interview` object are not emitted. When the feed's `has_more` is true the trailer carries `has_more: true` without a `next_cursor`: no pagination parameter for the feed is known.
 
+### `application documents <app>... [--type resume|cover_letter|other] [--out DIR]`
+
+Lists the documents attached to an application (resume, cover letter, anything else) and, with `--out`, writes them to disk. The in-app route `/applications/<app>/attachments/<id>` answers 403 to a GET (2026-10-14), so the presigned S3 `downloadUrl` is the only download path. The URL lives one hour and needs no cookie.
+
+Source: `GET /candidate_profiles/<app>/documents` (JSON, XHR headers; keyed by application id, not person id, so no resolver call). A JSON array of `{id, downloadUrl, previewUrl, extension, display_name, file_name, type, set_tht, virus_status, visibility, pdf_preview, adobeAgreementId, stage_name, fromMyGreenhouseProfile}`. `[]` is an application with no documents (zero rows, normal trailer). 404 is `application_not_found` inline; a body that is not a JSON array (`null` included), or an element without a positive integer `id` or a string `type`, is `parse_error`. `downloadUrl` is validated (non-empty, absolute, `https`) only for a document about to be downloaded; a metadata listing never fails on it. `type` values seen live: `resume`, `cover_letter`, `other`; extensions `pdf`, `docx`, `txt`.
+
+One row per document, in server order, filtered by `--type` when given (validated before any request, `invalid_flags`):
+
+`input`, `application_id`, `document_id` (`id`), `type`, `extension`, `display_name`, `file_name`, `visibility`, `virus_status`, `stage_name` (null allowed), `from_profile` (`fromMyGreenhouseProfile`). `downloadUrl`, `previewUrl`, `pdf_preview`, `set_tht`, and `adobeAgreementId` are never emitted.
+
+With `--out DIR` (resolved to an absolute path and created with `0700` if missing; `invalid_flags` before any request when it exists and is not a directory or cannot be created) each row additionally carries `path` (absolute) and `bytes`. The file is `<application_id>-<type>-<document_id>.<extension>` under `DIR`: deterministic and stable across reruns, which overwrite whatever is at that path. `type` and `extension` are server strings, not enums: in the file name both are lower-cased and reduced to `[a-z0-9_]` and `[a-z0-9]`, empty becoming `other` and `bin`; the row keeps the originals. The target's directory must equal `DIR` after cleaning, or the row is `download_failed`. Filtered-out documents are neither validated nor downloaded. Downloads run sequentially in server order.
+
+The download is a GET of `downloadUrl` through a separate `http.Client` with no cookie jar, no `Cookie`, CSRF, or XHR headers, and `CheckRedirect` returning `http.ErrUseLastResponse` (a 3xx is a failure); the session cookie never reaches the presigned host, even if that host equals `--api-url`. The body streams to a temp file in `DIR` and is renamed into place only after a complete copy; on any failure the temp file is removed and an existing destination is left untouched. Statuses `429`, `500`, `502`, `503`, `504` retry on the same URL under the client's normal attempt budget and backoff (GET is idempotent, the URL lives an hour); other statuses, transport errors, redirects, and filesystem errors do not. A document whose `virus_status` is not `no_virus_detected` is never requested or written. Both failures are inline error rows carrying the document's identity, `{input, application_id, document_id, type, error, detail, hint}` plus `virus_status` for `document_not_downloadable`; `detail` is the final status code, a sanitized transport cause (never `url.Error.Error()`, which embeds the URL), or the OS error. Each bumps `error_count` and the remaining documents and inputs still run. `--fields` projects output only; it never changes what is downloaded.
+
+Error codes: `invalid_flags`, `invalid_application_id`, `application_not_found`, `forbidden` (fatal, as for the other `application` commands), `not_authed`, `parse_error`, `document_not_downloadable`, `download_failed`.
+
 ### Write commands
 
 The CLI is read-only except for the commands in this section. Each exists because of a Decisions entry below. None advances, rejects, skips, or moves an application.
@@ -262,3 +278,7 @@ A second submission for the same application updates the existing quick-feedback
 - 2026-10-14 The quick-feedback scorecard has no `notes` or `updated_at`; its live shape is `{id, decision:{key, label}, body, raw_body, submitted_at, author, candidate_rating_id}`. The first live run (1.2.0) emitted empty `notes` and `submitted_at` for that reason; 1.2.1 reads `raw_body` (falling back to the text of `body`) and `submitted_at`. The `/redesign/scorecards` endpoint reports the same record with `overall_recommendation: "strong_no"`, so recommendation keys differ between endpoints; `rating` stays mapped from `candidate_rating_id`.
 - 2026-10-14 `HTTPError` carries a sanitized `detail` excerpt (JSON `error`/`message`, or plain text, capped, never HTML) so a `422` on a `POST` says why without echoing a page.
 - 2026-10-08 Deferred: `dashboard tasks|interviews`, `user me|list`, `application notes`, `job list` filters other than status.
+- 2026-10-14 Documents come from `GET /candidate_profiles/<app>/documents`, not from `application get`: the header's `resume` and the `packets` array (interview packets, not candidate files) stay as they are, and `has_resume` stays. The 2026-10-08 "no resume URLs in output" decision stands; `application documents --out` consumes the presigned URL inside the CLI and prints only the path it wrote.
+- 2026-10-14 Download file names are `<app>-<type>-<id>.<ext>` with both server strings sanitized, never `file_name`: candidate-supplied names are unsafe as path components. The row carries `file_name` for a caller that wants to rename.
+- 2026-10-14 The presigned S3 request goes through a structurally separate cookie-less client and is traced as host and path only. A `virus_status` other than `no_virus_detected` is never written to disk.
+- 2026-10-14 Presigned downloads retry transient statuses (`429`, `5xx` listed above) on the same URL under the normal budget; `500` is retried here but not added to the Greenhouse policy. Nothing else is retried. Per-document failures are inline rows with the document's identity; `runInfo` gains a per-result error count so a mixed result exits 1.
