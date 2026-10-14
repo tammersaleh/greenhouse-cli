@@ -53,7 +53,7 @@ func (c *ReviewListCmd) Run(cli *CLI) error {
 		if c.Stage != "" && s.ReviewType != c.Stage {
 			continue
 		}
-		rows, err := fetchReviewQueue(ctx, client, jobID, s)
+		rows, err := fetchReviewQueue(ctx, client, jobID, s, cli.PageURL())
 		if err != nil {
 			return c.fail(cli, p, err)
 		}
@@ -72,7 +72,7 @@ func (c *ReviewListCmd) fail(cli *CLI, p *output.Printer, err error) error {
 	return oErr
 }
 
-func fetchReviewQueue(ctx context.Context, client *api.Client, jobID int64, s greenhouse.ReviewableStage) ([]greenhouse.ReviewRow, error) {
+func fetchReviewQueue(ctx context.Context, client *api.Client, jobID int64, s greenhouse.ReviewableStage, pages greenhouse.PageURL) ([]greenhouse.ReviewRow, error) {
 	path, err := greenhouse.ReviewQueuePath(s.ReviewPath)
 	if err != nil {
 		return nil, &greenhouse.ParseError{What: fmt.Sprintf("pipeline_tasks %s %v", s.ReviewType, err)}
@@ -89,7 +89,7 @@ func fetchReviewQueue(ctx context.Context, client *api.Client, jobID int64, s gr
 	if err := json.Unmarshal(raw, &props); err != nil {
 		return nil, &greenhouse.ParseError{What: greenhouse.ReviewWrapperClass + " props: " + err.Error()}
 	}
-	return greenhouse.NewReviewRows(jobID, s.ReviewType, &props)
+	return greenhouse.NewReviewRows(jobID, s.ReviewType, &props, pages)
 }
 
 // ReviewFeedbackCmd leaves the quick rating ("Leave feedback" on the review

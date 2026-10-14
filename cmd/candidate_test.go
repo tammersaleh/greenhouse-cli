@@ -136,10 +136,11 @@ func TestCandidateListRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// url is built from --api-url (the fake's address), never copied from the row's href.
 	want := []map[string]any{
-		{"job_id": float64(4563558006), "person_id": float64(1001), "application_id": float64(2001), "interview_stage_id": float64(8001), "name": "Alice Adams", "company": "Example Corp", "stage": "Application Review", "status_text": "Awaiting review"},
-		{"job_id": float64(4563558006), "person_id": float64(1002), "application_id": float64(2002), "interview_stage_id": float64(8002), "name": "Bob Brown", "company": "Example Labs", "stage": "Preliminary Phone Screen", "status_text": "Interview scheduled"},
-		{"job_id": float64(4563558006), "person_id": float64(1003), "application_id": float64(2003), "interview_stage_id": float64(8003), "name": "Carol Chen", "company": "", "stage": "Offer", "status_text": ""},
+		{"job_id": float64(4563558006), "person_id": float64(1001), "application_id": float64(2001), "interview_stage_id": float64(8001), "name": "Alice Adams", "company": "Example Corp", "stage": "Application Review", "status_text": "Awaiting review", "url": f.srv.URL + "/people/1001?application_id=2001"},
+		{"job_id": float64(4563558006), "person_id": float64(1002), "application_id": float64(2002), "interview_stage_id": float64(8002), "name": "Bob Brown", "company": "Example Labs", "stage": "Preliminary Phone Screen", "status_text": "Interview scheduled", "url": f.srv.URL + "/people/1002?application_id=2002"},
+		{"job_id": float64(4563558006), "person_id": float64(1003), "application_id": float64(2003), "interview_stage_id": float64(8003), "name": "Carol Chen", "company": "", "stage": "Offer", "status_text": "", "url": f.srv.URL + "/people/1003?application_id=2003"},
 	}
 	for i, w := range want {
 		if fmt.Sprint(rows[i]) != fmt.Sprint(w) {

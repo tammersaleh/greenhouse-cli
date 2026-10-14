@@ -48,7 +48,7 @@ func (c *ApplicationGetCmd) Run(cli *CLI) error {
 		if err := client.GetJSON(ctx, greenhouse.RedesignPath(person, app, "stages"), &st); err != nil {
 			return infoResult{}, err
 		}
-		row, err := greenhouse.NewApplicationRow(in, app, person, &cd, &ad, &hd, &st)
+		row, err := greenhouse.NewApplicationRow(in, app, person, &cd, &ad, &hd, &st, cli.PageURL())
 		if err != nil {
 			return infoResult{}, err
 		}

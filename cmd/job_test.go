@@ -73,6 +73,10 @@ func TestJobListStatusFilter(t *testing.T) {
 			if rows[0]["id"] != float64(100) || rows[0]["name"] != "Example Engineer 100" || rows[0]["department"] != "Example Dept" {
 				t.Fatalf("row: %v", rows[0])
 			}
+			// url is built from --api-url (the fake's address), never from href.
+			if rows[0]["url"] != f.srv.URL+"/sdash/100" || rows[1]["url"] != f.srv.URL+"/sdash/101" {
+				t.Fatalf("url: %v %v", rows[0]["url"], rows[1]["url"])
+			}
 			for _, k := range []string{"href", "department_name", "follow_path", "active_candidates_path"} {
 				if _, ok := rows[0][k]; ok {
 					t.Fatalf("leaked raw field %s", k)
@@ -325,6 +329,20 @@ func TestJobListFields(t *testing.T) {
 	}
 	if v, ok := rows[0]["nope"]; !ok || v != nil {
 		t.Fatalf("missing requested field should be null: %v", rows[0])
+	}
+}
+
+func TestJobListFieldsURL(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveJobPages(f, jobsJSON(100, 1, 1))
+	rows, _, err := run(t, f, "", "--fields", "id,url", "job", "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows[0]) != 2 || rows[0]["id"] != float64(100) || rows[0]["url"] != f.srv.URL+"/sdash/100" {
+		t.Fatalf("row: %v", rows[0])
 	}
 }
 

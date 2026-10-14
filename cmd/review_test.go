@@ -63,10 +63,11 @@ func TestReviewListBothStages(t *testing.T) {
 	if len(rows) != 4 {
 		t.Fatalf("want 3 rows + one trailer, got %v", rows)
 	}
+	// url is built from --api-url and the ids, never from applications[].url.
 	want := []map[string]any{
-		{"job_id": float64(4563558006), "review_type": "application_review", "application_id": float64(2001), "person_id": float64(1001), "position": float64(1), "total": float64(2)},
-		{"job_id": float64(4563558006), "review_type": "application_review", "application_id": float64(2002), "person_id": float64(1002), "position": float64(2), "total": float64(2)},
-		{"job_id": float64(4563558006), "review_type": "hiring_manager_review", "application_id": float64(2003), "person_id": float64(1003), "position": float64(1), "total": float64(1)},
+		{"job_id": float64(4563558006), "review_type": "application_review", "application_id": float64(2001), "person_id": float64(1001), "position": float64(1), "total": float64(2), "url": f.srv.URL + "/people/1001?application_id=2001"},
+		{"job_id": float64(4563558006), "review_type": "application_review", "application_id": float64(2002), "person_id": float64(1002), "position": float64(2), "total": float64(2), "url": f.srv.URL + "/people/1002?application_id=2002"},
+		{"job_id": float64(4563558006), "review_type": "hiring_manager_review", "application_id": float64(2003), "person_id": float64(1003), "position": float64(1), "total": float64(1), "url": f.srv.URL + "/people/1003?application_id=2003"},
 	}
 	for i, w := range want {
 		if fmt.Sprint(rows[i]) != fmt.Sprint(w) {
@@ -169,6 +170,26 @@ func TestReviewListParseError(t *testing.T) {
 	})
 	rows, _, err := run(t, f, "", "review", "list", "--job", "4563558006")
 	wantExit(t, err, output.ExitGeneral, "parse_error")
+	if m := meta(t, rows); m["error"] != "parse_error" {
+		t.Fatalf("meta: %v", m)
+	}
+}
+
+// An entry without person_id is parse_error for the run; no row for it,
+// and no url carrying a zero person id, reaches stdout.
+func TestReviewListMissingPersonIDEmitsNoURL(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	props := `{"applications":[{"id":2001,"person_id":1001,"url":"/applications/review/app_review/2001"},{"id":2002,"url":"/applications/review/app_review/2002"}]}`
+	serveReview(f, reviewTasksJSON, map[string]string{"7423550006": props, "7423551006": hmReviewProps})
+	rows, _, err := run(t, f, "", "review", "list", "--job", "4563558006")
+	wantExit(t, err, output.ExitGeneral, "parse_error")
+	// Only the trailer reaches stdout: not even the well-formed entry
+	// ahead of the broken one, and nothing with /people/0 in it.
+	if len(rows) != 1 {
+		t.Fatalf("want only the trailer, got %v", rows)
+	}
 	if m := meta(t, rows); m["error"] != "parse_error" {
 		t.Fatalf("meta: %v", m)
 	}

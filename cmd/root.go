@@ -174,6 +174,11 @@ func (c *CLI) newClient(sessionID string) *api.Client {
 	return api.New(c.APIURL, sessionID, opts...)
 }
 
+// PageURL builds row url fields from the same host the client talks to.
+func (c *CLI) PageURL() greenhouse.PageURL {
+	return greenhouse.NewPageURL(c.APIURL)
+}
+
 // NewClient resolves the session and builds a client for it.
 func (c *CLI) NewClient() (*api.Client, error) {
 	_, creds, _, err := c.resolveCredentials()

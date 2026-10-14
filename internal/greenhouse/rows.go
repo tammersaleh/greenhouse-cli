@@ -24,16 +24,20 @@ type JobRow struct {
 	Following        bool     `json:"following"`
 	JobTags          []string `json:"job_tags"`
 	RoleTags         []string `json:"role_tags"`
+	// URL is built by the CLI from --api-url (PageURL), never from the
+	// server's href, and is the one URL exempt from the no-URLs rule.
+	URL string `json:"url"`
 }
 
 // NewJobRow maps a Job to its row. Nil tag slices become empty arrays so a
 // consumer always sees a list.
-func NewJobRow(j Job) JobRow {
+func NewJobRow(j Job, pages PageURL) JobRow {
 	return JobRow{
 		ID: j.ID, Name: j.Name, RequisitionID: j.RequisitionID, Department: j.DepartmentName,
 		Location: j.Location, ActiveCandidates: j.ActiveCandidates, NewCandidates: j.NewCandidates,
 		DaysOpen: j.DaysOpen, IsTemplate: j.IsTemplate, ApprovalPending: j.ApprovalPending,
 		Following: j.Following, JobTags: nonNil(j.JobTags), RoleTags: nonNil(j.RoleTags),
+		URL: pages.Job(j.ID),
 	}
 }
 
@@ -163,16 +167,20 @@ type CandidateRow struct {
 	Company             string `json:"company"`
 	Stage               string `json:"stage"`
 	StatusText          string `json:"status_text"`
+	// URL is built by the CLI from --api-url (PageURL) and the ids, never
+	// copied from the row's href.
+	URL string `json:"url"`
 }
 
 // NewCandidateRows maps parsed table rows to output rows.
-func NewCandidateRows(jobID int64, cs []Candidate) []CandidateRow {
+func NewCandidateRows(jobID int64, cs []Candidate, pages PageURL) []CandidateRow {
 	rows := make([]CandidateRow, 0, len(cs))
 	for _, c := range cs {
 		rows = append(rows, CandidateRow{
 			JobID: jobID, PersonID: c.PersonID, ApplicationID: c.ApplicationID,
 			InterviewStageID: c.InterviewStageID, Name: c.Name,
 			Company: c.Company, Stage: c.Stage, StatusText: c.StatusText,
+			URL: pages.Application(c.PersonID, c.ApplicationID),
 		})
 	}
 	return rows
@@ -186,13 +194,17 @@ type ReviewRow struct {
 	PersonID      int64  `json:"person_id"`
 	Position      int    `json:"position"`
 	Total         int    `json:"total"`
+	// URL is built by the CLI from --api-url (PageURL) and the ids;
+	// applications[].url is never read. A missing id or person_id is a
+	// ParseError before any row exists, so a zero id never reaches it.
+	URL string `json:"url"`
 }
 
 // NewReviewRows maps the Wrapper props to rows. Props without an
 // applications key are a ParseError; [] is an empty queue. An entry
 // without id or person_id is a ParseError. total is the number of entries,
 // since the props' totals are unreliable (see ReviewWrapperProps).
-func NewReviewRows(jobID int64, reviewType string, props *ReviewWrapperProps) ([]ReviewRow, error) {
+func NewReviewRows(jobID int64, reviewType string, props *ReviewWrapperProps, pages PageURL) ([]ReviewRow, error) {
 	if props.Applications == nil {
 		return nil, &ParseError{What: ReviewWrapperClass + " props lack applications"}
 	}
@@ -207,7 +219,7 @@ func NewReviewRows(jobID int64, reviewType string, props *ReviewWrapperProps) ([
 		}
 		rows = append(rows, ReviewRow{
 			JobID: jobID, ReviewType: reviewType, ApplicationID: *app.ID, PersonID: *app.PersonID,
-			Position: i + 1, Total: len(apps),
+			Position: i + 1, Total: len(apps), URL: pages.Application(*app.PersonID, *app.ID),
 		})
 	}
 	return rows, nil

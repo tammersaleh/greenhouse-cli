@@ -161,6 +161,8 @@ func TestApplicationGet(t *testing.T) {
 		"location": nil, "company": "Example Corp", "title": "Staff Engineer", "source": "Referral",
 		"is_referral": true, "is_internal": false, "is_agency": false, "is_private": false, "followed": true,
 		"current_stage": "Phone Screen", "current_stage_id": float64(3002), "has_resume": true,
+		// url is built from --api-url (the fake's address) and the ids.
+		"url": f.srv.URL + "/people/1001?application_id=2001",
 	}
 	for k, v := range want {
 		if got, ok := row[k]; !ok || fmt.Sprint(got) != fmt.Sprint(v) {

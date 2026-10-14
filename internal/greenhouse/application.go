@@ -268,12 +268,16 @@ type ApplicationRow struct {
 	CurrentStageID *int64         `json:"current_stage_id"`
 	HasResume      bool           `json:"has_resume"`
 	CustomFields   map[string]any `json:"custom_fields"`
+	// URL is built by the CLI from --api-url (PageURL) and the ids. The
+	// raw passthroughs above go through StripPaths; this typed field does
+	// not, and a key named exactly "url" is exempt from it anyway.
+	URL string `json:"url"`
 }
 
 // NewApplicationRow joins the four detail payloads into one row. A
 // candidate_details without candidateName or a stages payload without
 // applicationStages is a ParseError.
-func NewApplicationRow(input string, appID, personID int64, cd *CandidateDetails, ad *ApplicationDetails, hd *CandidateHeader, st *ApplicationStagesResponse) (*ApplicationRow, error) {
+func NewApplicationRow(input string, appID, personID int64, cd *CandidateDetails, ad *ApplicationDetails, hd *CandidateHeader, st *ApplicationStagesResponse, pages PageURL) (*ApplicationRow, error) {
 	if cd.CandidateName == nil {
 		return nil, &ParseError{What: "candidate_details lacks candidateName"}
 	}
@@ -293,6 +297,7 @@ func NewApplicationRow(input string, appID, personID int64, cd *CandidateDetails
 		IsInternal: hd.StatusLabels.Source.Internal, IsAgency: hd.StatusLabels.Source.Agency,
 		IsPrivate: hd.StatusLabels.IsPrivate, Tags: make([]string, 0, len(hd.Tags)), Followed: hd.IsFollowed,
 		HasResume: hd.Resume != nil, CustomFields: map[string]any{},
+		URL: pages.Application(personID, appID),
 	}
 	if iso, ok := HumanDateISO(ad.Details.ApplicationDate); ok {
 		row.AppliedAtISO = iso

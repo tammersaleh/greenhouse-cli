@@ -54,7 +54,7 @@ func TestNewStageRowsOrder(t *testing.T) {
 }
 
 func TestNewJobRowEmptyTags(t *testing.T) {
-	b, _ := json.Marshal(NewJobRow(Job{ID: 1, Name: "Example Engineer"}))
+	b, _ := json.Marshal(NewJobRow(Job{ID: 1, Name: "Example Engineer"}, testPageURL))
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
@@ -67,6 +67,22 @@ func TestNewJobRowEmptyTags(t *testing.T) {
 	}
 	if m["department"] != "" {
 		t.Fatalf("department: %v", m["department"])
+	}
+	if m["url"] != "https://gh.example/sdash/1" {
+		t.Fatalf("url: %v", m["url"])
+	}
+}
+
+func TestNewCandidateRows(t *testing.T) {
+	stage := int64(8001)
+	rows := NewCandidateRows(4563558006, []Candidate{
+		{PersonID: 1001, ApplicationID: 2001, InterviewStageID: &stage, Name: "Alice Adams", Company: "Example Corp", Stage: "Application Review", StatusText: "Awaiting review"},
+		{PersonID: 1002, ApplicationID: 2002, Name: "Bob Brown", Stage: "Offer"},
+	}, testPageURL)
+	want := `[{"job_id":4563558006,"person_id":1001,"application_id":2001,"interview_stage_id":8001,"name":"Alice Adams","company":"Example Corp","stage":"Application Review","status_text":"Awaiting review","url":"https://gh.example/people/1001?application_id=2001"},` +
+		`{"job_id":4563558006,"person_id":1002,"application_id":2002,"name":"Bob Brown","company":"","stage":"Offer","status_text":"","url":"https://gh.example/people/1002?application_id=2002"}]`
+	if got := string(mustJSON(rows)); got != want {
+		t.Fatalf("rows:\n got %s\nwant %s", got, want)
 	}
 }
 
@@ -186,14 +202,14 @@ func TestNewReviewRows(t *testing.T) {
 	 "totalApplicationsWithFilter":"0","totalApplicationsWithoutFilter":"0","isFilteredView":false}`), &props); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := NewReviewRows(7, "application_review", &props)
+	rows, err := NewReviewRows(7, "application_review", &props, testPageURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []ReviewRow{
-		{JobID: 7, ReviewType: "application_review", ApplicationID: 2001, PersonID: 1001, Position: 1, Total: 3},
-		{JobID: 7, ReviewType: "application_review", ApplicationID: 2002, PersonID: 1002, Position: 2, Total: 3},
-		{JobID: 7, ReviewType: "application_review", ApplicationID: 2003, PersonID: 1003, Position: 3, Total: 3},
+		{JobID: 7, ReviewType: "application_review", ApplicationID: 2001, PersonID: 1001, Position: 1, Total: 3, URL: "https://gh.example/people/1001?application_id=2001"},
+		{JobID: 7, ReviewType: "application_review", ApplicationID: 2002, PersonID: 1002, Position: 2, Total: 3, URL: "https://gh.example/people/1002?application_id=2002"},
+		{JobID: 7, ReviewType: "application_review", ApplicationID: 2003, PersonID: 1003, Position: 3, Total: 3, URL: "https://gh.example/people/1003?application_id=2003"},
 	}
 	if string(mustJSON(rows)) != string(mustJSON(want)) {
 		t.Fatalf("rows:\n got %s\nwant %s", mustJSON(rows), mustJSON(want))
@@ -209,7 +225,7 @@ func TestNewReviewRowsEmptyQueue(t *testing.T) {
 		if err := json.Unmarshal([]byte(in), &props); err != nil {
 			t.Fatal(err)
 		}
-		rows, err := NewReviewRows(7, "hiring_manager_review", &props)
+		rows, err := NewReviewRows(7, "hiring_manager_review", &props, testPageURL)
 		if err != nil || len(rows) != 0 {
 			t.Fatalf("%s: want zero rows, got %v, %v", in, rows, err)
 		}
@@ -230,9 +246,23 @@ func TestNewReviewRowsErrors(t *testing.T) {
 		if err := json.Unmarshal([]byte(in), &p); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := NewReviewRows(7, "application_review", &p); !errors.As(err, &pe) {
+		if _, err := NewReviewRows(7, "application_review", &p, testPageURL); !errors.As(err, &pe) {
 			t.Errorf("%s: want ParseError, got %v", in, err)
 		}
+	}
+}
+
+// An entry without person_id is a ParseError for the whole queue, so no
+// row, and no url built from a zero id, is ever produced for it.
+func TestNewReviewRowsMissingPersonIDBuildsNoURL(t *testing.T) {
+	var p ReviewWrapperProps
+	if err := json.Unmarshal([]byte(`{"applications":[{"id":2001,"person_id":1001},{"id":2002,"url":"/applications/review/app_review/2002"}]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := NewReviewRows(7, "application_review", &p, testPageURL)
+	var pe *ParseError
+	if !errors.As(err, &pe) || rows != nil {
+		t.Fatalf("want ParseError and no rows, got %v, %v", rows, err)
 	}
 }
 

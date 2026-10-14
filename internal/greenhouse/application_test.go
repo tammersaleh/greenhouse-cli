@@ -141,7 +141,7 @@ func TestNewApplicationRow(t *testing.T) {
 		decode[CandidateDetails](t, testCandidateDetails),
 		decode[ApplicationDetails](t, testApplicationDetails),
 		decode[CandidateHeader](t, testHeader),
-		decode[ApplicationStagesResponse](t, testStages))
+		decode[ApplicationStagesResponse](t, testStages), testPageURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,8 @@ func TestNewApplicationRow(t *testing.T) {
 		`"websites":[{"url":"https://example.com","website_type":"Personal"}],` +
 		`"source":"Referral","is_referral":true,"is_internal":false,"is_agency":false,"is_private":false,"tags":["tag-a","tag-b"],"followed":true,` +
 		`"current_stage":"Phone Screen","current_stage_id":3002,"has_resume":true,` +
-		`"custom_fields":{"LinkedIn":"https://www.linkedin.com/in/example","Salary":{"amount":1,"unit":"USD"}}}`
+		`"custom_fields":{"LinkedIn":"https://www.linkedin.com/in/example","Salary":{"amount":1,"unit":"USD"}},` +
+		`"url":"https://gh.example/people/1001?application_id=2001"}`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -172,7 +173,7 @@ func TestNewApplicationRowNullsAndEmpties(t *testing.T) {
 	ad := decode[ApplicationDetails](t, `{"details":{"applicationDate":"not a date","jobName":"J","jobLocation":"L"}}`)
 	hd := decode[CandidateHeader](t, `{"statusLabels":{"isPrivate":true,"source":{"referral":false,"internal":false,"agency":false,"display":"Jobs page"}},"tags":[],"isFollowed":false,"jobId":1,"emails":[],"phoneNumbers":[],"resume":null}`)
 	st := decode[ApplicationStagesResponse](t, `{"applicationStages":[{"id":1,"hpis_id":2,"name":"S","is_current_stage":false,"order":1,"tasks":[]}]}`)
-	row, err := NewApplicationRow("2002", 2002, 1002, cd, ad, hd, st)
+	row, err := NewApplicationRow("2002", 2002, 1002, cd, ad, hd, st, testPageURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,10 +346,10 @@ func TestRowBuildersRequireListKeys(t *testing.T) {
 	cd := decode[CandidateDetails](t, `{"candidateName":{"full_name":"Bob Brown"},"details":{}}`)
 	ad := decode[ApplicationDetails](t, `{"details":{}}`)
 	hd := decode[CandidateHeader](t, `{"statusLabels":{"source":{}}}`)
-	if _, err := NewApplicationRow("2002", 2002, 1002, cd, ad, hd, decode[ApplicationStagesResponse](t, `{}`)); !errors.As(err, &pe) {
+	if _, err := NewApplicationRow("2002", 2002, 1002, cd, ad, hd, decode[ApplicationStagesResponse](t, `{}`), testPageURL); !errors.As(err, &pe) {
 		t.Fatalf("get with stages lacking the key: %v", err)
 	}
-	if _, err := NewApplicationRow("2002", 2002, 1002, decode[CandidateDetails](t, `{}`), ad, hd, decode[ApplicationStagesResponse](t, `{"applicationStages":[]}`)); !errors.As(err, &pe) {
+	if _, err := NewApplicationRow("2002", 2002, 1002, decode[CandidateDetails](t, `{}`), ad, hd, decode[ApplicationStagesResponse](t, `{"applicationStages":[]}`), testPageURL); !errors.As(err, &pe) {
 		t.Fatalf("get with candidate_details lacking candidateName: %v", err)
 	}
 }

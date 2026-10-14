@@ -39,14 +39,14 @@ func (c *JobListCmd) Run(cli *CLI) error {
 	}
 	ctx, cancel := cli.Context()
 	defer cancel()
-	return streamPages(ctx, cli, cli.NewPrinter(), first, c.All, jobPages(client, c.Status), "id", "name")
+	return streamPages(ctx, cli, cli.NewPrinter(), first, c.All, jobPages(client, c.Status, cli.PageURL()), "id", "name")
 }
 
 // jobPages fetches /alljobs/list pages. Page 1 carries a trustworthy
 // total_count; later pages have come back empty with a wrong one, so the
 // walk stops on the first empty page, and on a page shorter than the one
 // before it, and never trusts total_count after page 1.
-func jobPages(client *api.Client, showing string) pageFunc {
+func jobPages(client *api.Client, showing string, pages greenhouse.PageURL) pageFunc {
 	prevLen := -1
 	emitted := 0
 	return func(ctx context.Context, n int) (page, error) {
@@ -56,7 +56,7 @@ func jobPages(client *api.Client, showing string) pageFunc {
 		}
 		pg := page{rows: make([]any, 0, len(resp.Jobs))}
 		for _, j := range resp.Jobs {
-			pg.rows = append(pg.rows, greenhouse.NewJobRow(j))
+			pg.rows = append(pg.rows, greenhouse.NewJobRow(j, pages))
 		}
 		got := len(resp.Jobs)
 		emitted += got

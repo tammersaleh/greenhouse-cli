@@ -47,12 +47,12 @@ func (c *CandidateListCmd) Run(cli *CLI) error {
 	}
 	ctx, cancel := cli.Context()
 	defer cancel()
-	return streamPages(ctx, cli, cli.NewPrinter(), first, c.All, candidatePages(client, c.Job, jobID, statusID, c.Stage), "job_id", "person_id", "application_id", "name")
+	return streamPages(ctx, cli, cli.NewPrinter(), first, c.All, candidatePages(client, c.Job, jobID, statusID, c.Stage, cli.PageURL()), "job_id", "person_id", "application_id", "name")
 }
 
 // candidatePages fetches candidate table pages. has_more comes from the
 // page's pagination links, never from the row count.
-func candidatePages(client *api.Client, input string, jobID, statusID int64, stage string) pageFunc {
+func candidatePages(client *api.Client, input string, jobID, statusID int64, stage string, pages greenhouse.PageURL) pageFunc {
 	return func(ctx context.Context, n int) (page, error) {
 		body, err := client.GetHTML(ctx, greenhouse.CandidateListPath(jobID, statusID, stage, n))
 		if err != nil {
@@ -62,7 +62,7 @@ func candidatePages(client *api.Client, input string, jobID, statusID int64, sta
 		if err != nil {
 			return page{}, err
 		}
-		rows := greenhouse.NewCandidateRows(jobID, table.Rows)
+		rows := greenhouse.NewCandidateRows(jobID, table.Rows, pages)
 		pg := page{rows: make([]any, len(rows)), hasMore: greenhouse.HasPageAfter(table.Pages, n)}
 		for i := range rows {
 			pg.rows[i] = rows[i]
