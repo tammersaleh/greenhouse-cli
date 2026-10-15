@@ -16,14 +16,14 @@ import (
 // InterviewStageID is the table's current-interview-stage-id, nil when the
 // attribute is absent.
 type Candidate struct {
-	PersonID            int64
-	ApplicationID       int64
-	InterviewStageID    *int64
-	Name                string
-	Company             string
-	Stage               string
-	StatusText          string
-	Job                 string
+	PersonID         int64
+	ApplicationID    int64
+	InterviewStageID *int64
+	Name             string
+	Company          string
+	Stage            string
+	StatusText       string
+	Job              string
 }
 
 // CandidateTable is a parsed candidate list page: its rows and the page
@@ -49,7 +49,7 @@ func HasPageAfter(pages []int, n int) bool {
 const stageSeparator = "·"
 
 // needsDecisionStatus is the one separatorless status form seen live
-// (2026-10-15, 48 rows across 14 jobs): "Needs decision in <Stage>" as
+// (2026-10-15, 50 rows across 14 jobs): "Needs decision in <Stage>" as
 // plain text in div.status with no anchor and no separator.
 const (
 	needsDecisionStatus = "Needs decision"
@@ -195,7 +195,7 @@ func parseCandidateRow(table, tr *html.Node) (Candidate, error) {
 		if p := first(person, func(n *html.Node) bool { return n.DataAtom == atom.P && hasClassAttr("name")(n) }); p != nil {
 			name = p
 		}
-		c.Name = textExcept(name, hasClassAttr("job-tag"))
+		c.Name = textExcept(name, func(n *html.Node) bool { return hasClassAttr("job-tag")(n) || hasClassAttr("title")(n) })
 	}
 	if v := attr(table, "current-interview-stage-id"); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)

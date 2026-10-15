@@ -74,6 +74,7 @@ func TestParseCandidateTableSkipsProspects(t *testing.T) {
 	}
 	want := []Candidate{
 		{PersonID: 1001, ApplicationID: 2001, InterviewStageID: ptr(7001), Name: "Alice Adams", Company: "Example Corp", Stage: "Application Review", StatusText: "Awaiting review"},
+		{PersonID: 1004, ApplicationID: 2004, Name: "Dan Dole", Stage: "Offer", StatusText: "Pending", Job: "Prospect: Example Engineer"},
 	}
 	if !reflect.DeepEqual(got.Rows, want) {
 		t.Fatalf("rows:\n got %+v\nwant %+v", got.Rows, want)
@@ -81,7 +82,8 @@ func TestParseCandidateTableSkipsProspects(t *testing.T) {
 }
 
 // A candidate row without a person link takes its ids from the table
-// attributes. The name is the p.name text without its job-tag spans.
+// attributes. The name is the p.name text without its job-tag spans, or
+// the cell text without p.title when there is no p.name.
 func TestParseCandidateTableLinklessRow(t *testing.T) {
 	got, err := ParseCandidateTable(fixture(t, "candidates_no_link.html"))
 	if err != nil {
@@ -89,7 +91,7 @@ func TestParseCandidateTableLinklessRow(t *testing.T) {
 	}
 	want := []Candidate{
 		{PersonID: 1001, ApplicationID: 2001, InterviewStageID: ptr(7001), Name: "Alice (Ally) Adams", Company: "Example Corp"},
-		{PersonID: 1002, ApplicationID: 2002, InterviewStageID: ptr(7002), Name: "Bob Brown", Stage: "Hiring Manager Review", StatusText: "Needs decision"},
+		{PersonID: 1002, ApplicationID: 2002, InterviewStageID: ptr(7002), Name: "Bob Brown", Company: "Example Labs", Stage: "Hiring Manager Review", StatusText: "Needs decision"},
 	}
 	if !reflect.DeepEqual(got.Rows, want) {
 		t.Fatalf("rows:\n got %+v\nwant %+v", got.Rows, want)
@@ -110,7 +112,9 @@ func TestParseCandidateTableErrors(t *testing.T) {
 	for _, tt := range []struct{ name, file, want string }{
 		{"no header table", "candidates_missing.html", "no tr.table-header"},
 		{"row without numeric ids", "candidates_bad_row.html", "non-numeric person id"},
-		{"person table without a candidate row or prospect marker", "candidates_rowless.html", "person table without a candidate row"},
+		{"person table without a candidate row or p.job", "candidates_rowless.html", "person table without a candidate row"},
+		{"person table without a candidate row and a non-prospect p.job", "candidates_rowless_job.html", "person table without a candidate row"},
+		{"candidate row without a person-info-column cell", "candidates_no_cell.html", "without a person-info-column cell"},
 		{"person cells outside person tables", "candidates_cells_only.html", "2 person cells outside person tables"},
 		{"linkless row without table ids", "candidates_no_link_no_ids.html", "candidate row without a person link or table ids"},
 		{"linkless row with a non-numeric table id", "candidates_no_link_bad_ids.html", `person="n/a" is not numeric`},
@@ -161,7 +165,9 @@ func TestSplitStatusText(t *testing.T) {
 		{"Needs decision in Preliminary Phone Screen", "Preliminary Phone Screen", "Needs decision"},
 		{"Needs decision in Hiring Manager Review", "Hiring Manager Review", "Needs decision"},
 		{"Offer", "Offer", ""},
+		{"Needs decision in Offer·Pending", "Needs decision in Offer", "Pending"},
 		{"Needs decision in", "Needs decision in", ""},
+		{"Needs decision in ", "Needs decision in", ""},
 		{"", "", ""},
 	} {
 		stage, status := splitStatusText(tt.in, false)
@@ -169,7 +175,14 @@ func TestSplitStatusText(t *testing.T) {
 			t.Errorf("splitStatusText(%q) = %q, %q; want %q, %q", tt.in, stage, status, tt.stage, tt.status)
 		}
 	}
-	if stage, status := splitStatusText("Rejected Sep 30, 2026·Offer", true); stage != "Offer" || status != "Rejected Sep 30, 2026" {
-		t.Errorf("status-first: %q, %q", stage, status)
+	for _, tt := range []struct{ in, stage, status string }{
+		{"Rejected Sep 30, 2026·Offer", "Offer", "Rejected Sep 30, 2026"},
+		{"Rejected", "", "Rejected"},
+		{"Needs decision in Offer", "Offer", "Needs decision"},
+	} {
+		stage, status := splitStatusText(tt.in, true)
+		if stage != tt.stage || status != tt.status {
+			t.Errorf("splitStatusText(%q, statusFirst) = %q, %q; want %q, %q", tt.in, stage, status, tt.stage, tt.status)
+		}
 	}
 }
