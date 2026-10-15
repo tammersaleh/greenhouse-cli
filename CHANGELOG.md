@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.6.0...v2.0.0) (2026-10-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* `review feedback` emits `rating: "strong_no"` where 1.x emitted `rating: "definitely_not"`.
+
+### Features
+
+* emit strong_no from review feedback and accept definitely_not as alias ([695e7b6](https://github.com/tammersaleh/greenhouse-cli/commit/695e7b68e89136c0e00b984b586587b559aab959))
+
 ## [1.6.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.5.0...v1.6.0) (2026-10-15)
 
 
