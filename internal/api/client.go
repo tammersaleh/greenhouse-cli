@@ -177,7 +177,7 @@ func (c *Client) GetHTML(ctx context.Context, path string) ([]byte, error) {
 
 // Get performs one GET with retries and classifies the status. 401 and the
 // sign-in redirect are AuthError, 403 ForbiddenError, 404 NotFoundError,
-// 429/502/503/504 and Cloudflare challenge bodies are retried.
+// 429/502/503/504, Cloudflare challenge bodies, and 2xx "Retry later" bodies are retried.
 func (c *Client) Get(ctx context.Context, path string, mode Mode) (*Response, error) {
 	return c.request(ctx, http.MethodGet, path, mode, nil, nil)
 }
