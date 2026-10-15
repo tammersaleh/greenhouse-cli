@@ -437,16 +437,79 @@ func TestCandidateDuplicatesCrossPersonParseError(t *testing.T) {
 	}
 }
 
-func TestCandidateDuplicatesCrossPersonAlertsNotFound(t *testing.T) {
+func TestCandidateDuplicatesCrossPersonInlineErrors(t *testing.T) {
 	path := isolate(t)
 	f := newFakeGreenhouse(t)
 	loggedIn(t, f, path, "live-session")
 	twoJobs(f)
-	// No alerts handler installed: the fake answers 404.
-	rows, _, err := run(t, f, "", "candidate", "duplicates", "--cross-person")
-	wantExit(t, err, output.ExitGeneral, "not_found")
-	if m := meta(t, rows); m["error"] != "not_found" {
+	// Alice: a private candidate, every profile endpoint 403s. Bob: no
+	// alerts handler, so the fake answers 404. Carol: a real pair.
+	f.handle("/people/1001/applications/2001/redesign/alerts", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	serveAlerts(f, 1003, 2003, phoneDuplicate(""))
+	serveMergeModal(f, 1003, 2003, 1003, 1002)
+	rows, stderr, err := run(t, f, "", "candidate", "duplicates", "--cross-person")
+	wantExit(t, err, output.ExitGeneral, "")
+	if stderr != "" {
+		t.Fatalf("inline errors print nothing on stderr: %q", stderr)
+	}
+	if len(rows) != 5 {
+		t.Fatalf("rows %v", rows)
+	}
+	if !reflect.DeepEqual(rows[0]["matches"], []any{"same_person"}) {
+		t.Fatalf("row 0 %v", rows[0])
+	}
+	for i, want := range []struct {
+		pid  float64
+		code string
+	}{{1001, "forbidden"}, {1002, "not_found"}} {
+		row := rows[1+i]
+		if !reflect.DeepEqual(row["person_ids"], []any{want.pid}) || row["error"] != want.code || row["detail"] == nil {
+			t.Fatalf("row %d %v", 1+i, row)
+		}
+		if row["applications"] != nil || row["matches"] != nil {
+			t.Fatalf("an error row carries no findings: %v", row)
+		}
+	}
+	if !reflect.DeepEqual(rows[3]["person_ids"], []any{float64(1002), float64(1003)}) {
+		t.Fatalf("the pair is still reported from Carol's side: %v", rows[3])
+	}
+	if m := meta(t, rows); m["has_more"] != false || m["error_count"] != float64(2) || m["error"] != nil {
 		t.Fatalf("meta %v", m)
+	}
+}
+
+func TestCandidateDuplicatesCrossPersonMergeModalForbidden(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	twoJobs(f)
+	serveAlerts(f, 1001, 2001, noDuplicate)
+	serveAlerts(f, 1002, 2002, phoneDuplicate(""))
+	f.handle("/people/1002/applications/2002/redesign/merge_modal", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	serveAlerts(f, 1003, 2003, noDuplicate)
+	rows, _, err := run(t, f, "", "candidate", "duplicates", "--cross-person")
+	wantExit(t, err, output.ExitGeneral, "")
+	if len(rows) != 3 || rows[1]["error"] != "forbidden" {
+		t.Fatalf("rows %v", rows)
+	}
+	if m := meta(t, rows); m["error_count"] != float64(1) {
+		t.Fatalf("meta %v", m)
+	}
+}
+
+func TestCandidateDuplicatesCrossPersonRateLimitedFatal(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	twoJobs(f)
+	f.handle("/people/1001/applications/2001/redesign/alerts", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
+	rows, _, err := run(t, f, "", "candidate", "duplicates", "--cross-person")
+	wantExit(t, err, output.ExitRateLimit, "rate_limited")
+	if m := meta(t, rows); m["has_more"] != true || m["error"] != "rate_limited" {
+		t.Fatalf("meta %v", m)
+	}
+	if f.count("/people/1002/applications/2002/redesign/alerts") != 0 {
+		t.Fatal("a fatal error stops the pass")
 	}
 }
 

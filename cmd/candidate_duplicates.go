@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/tammersaleh/greenhouse-cli/internal/api"
 	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
 	"github.com/tammersaleh/greenhouse-cli/internal/output"
 )
@@ -88,40 +90,77 @@ func (c *CandidateDuplicatesCmd) Run(cli *CLI) error {
 		}
 	}
 
+	errCount := 0
 	if c.CrossPerson {
 		reported := map[string]bool{}
 		for _, pid := range sweep.Persons() {
-			app := sweep.FirstApplication(pid)
-			var alerts greenhouse.AlertsResponse
-			if err := client.GetJSON(ctx, greenhouse.AlertsPath(pid, app), &alerts); err != nil {
-				return fail(err)
-			}
-			dup, err := alerts.DuplicateAlert()
+			row, err := crossPerson(ctx, client, &sweep, pid, pages)
 			if err != nil {
-				return fail(err)
-			}
-			if dup == nil {
+				oErr := cli.ClassifyError(err)
+				if !personSkippable(oErr) {
+					_ = p.PrintMeta(output.Meta{HasMore: true, ErrorCount: errCount, Error: oErr.Err})
+					return oErr
+				}
+				errCount++
+				item := oErr.AsItem()
+				item["person_ids"] = []int64{pid}
+				if err := p.PrintItem(item, "person_ids", "error"); err != nil {
+					return err
+				}
 				continue
 			}
-			var modal greenhouse.MergeModalResponse
-			if err := client.GetJSON(ctx, greenhouse.MergeModalPath(pid, app), &modal); err != nil {
-				return fail(err)
+			if row == nil {
+				continue
 			}
-			ids, err := modal.Persons(pid)
-			if err != nil {
-				return fail(err)
-			}
-			key := pairKey(ids)
+			key := pairKey(row.PersonIDs)
 			if reported[key] {
 				continue
 			}
 			reported[key] = true
-			if err := p.PrintItem(sweep.CrossPerson(ids, dup.Matches(), pages), duplicateLead...); err != nil {
+			if err := p.PrintItem(row, duplicateLead...); err != nil {
 				return err
 			}
 		}
 	}
-	return p.PrintMeta(output.Meta{})
+	if err := p.PrintMeta(output.Meta{ErrorCount: errCount}); err != nil {
+		return err
+	}
+	if errCount > 0 {
+		return &output.ExitError{Code: output.ExitGeneral}
+	}
+	return nil
+}
+
+// crossPerson reads one person's duplicate alert with their first swept
+// application and, when Greenhouse flags a duplicate, the merge modal for
+// the counterpart. Nil row means no alert.
+func crossPerson(ctx context.Context, client *api.Client, sweep *greenhouse.Sweep, pid int64, pages greenhouse.PageURL) (*greenhouse.DuplicateRow, error) {
+	app := sweep.FirstApplication(pid)
+	var alerts greenhouse.AlertsResponse
+	if err := client.GetJSON(ctx, greenhouse.AlertsPath(pid, app), &alerts); err != nil {
+		return nil, err
+	}
+	dup, err := alerts.DuplicateAlert()
+	if err != nil || dup == nil {
+		return nil, err
+	}
+	var modal greenhouse.MergeModalResponse
+	if err := client.GetJSON(ctx, greenhouse.MergeModalPath(pid, app), &modal); err != nil {
+		return nil, err
+	}
+	ids, err := modal.Persons(pid)
+	if err != nil {
+		return nil, err
+	}
+	row := sweep.CrossPerson(ids, dup.Matches(), pages)
+	return &row, nil
+}
+
+// personSkippable reports whether a cross-person failure is confined to one
+// person (a private candidate's 403, a 404) and becomes an inline row
+// instead of ending the run.
+func personSkippable(e *output.Error) bool {
+	return e.Code == output.ExitGeneral && (e.Err == "forbidden" || e.Err == "not_found")
 }
 
 // pairKey identifies a group of person ids regardless of which member's
