@@ -90,7 +90,7 @@ Write commands `POST` JSON to the web app's own endpoints with the same cookie, 
 
 Redirects are never followed. A `302` whose `Location` path (parsed as a URL; trailing slash and `.json` stripped) is `/users/sign_in` is `not_authed` (exit 2) with the hint `greenhouse auth login --chrome`. `401` is also `not_authed`. `403` is `forbidden` (exit 1): the session is valid but the user lacks permission. `404` is the resource's `*_not_found` error.
 
-Retries with exponential backoff, `Retry-After` honored: `429`, `502`/`503`/`504`, and an HTML body that positively identifies a Cloudflare challenge ("Just a moment..."). Any other HTML from a JSON endpoint is `parse_error`. Exhausting the retry budget on `429` or on a Cloudflare challenge is `rate_limited` (exit 3); exhausting it on `502`/`503`/`504` is `http_error` (exit 1).
+Retries with exponential backoff, `Retry-After` honored: `429`, `502`/`503`/`504`, an HTML body that positively identifies a Cloudflare challenge ("Just a moment..."), and a 2xx whose entire body is `Retry later` (the origin's own throttle answer, seen live 2026-10-15). Any other HTML from a JSON endpoint is `parse_error`. Exhausting the retry budget on `429`, a Cloudflare challenge, or a `Retry later` body is `rate_limited` (exit 3); exhausting it on `502`/`503`/`504` is `http_error` (exit 1).
 
 A `POST` follows the same retry policy, but before every attempt after the first the command runs an idempotency check against the server; when the check shows the write landed, the retry loop stops without posting again and the command reports that result. A non-2xx answer to a `POST` that is not auth, forbidden, not-found, or retryable is `http_error` whose `detail` carries a sanitized excerpt of the body: the JSON `error` or `message` field when the body is JSON, the text when it is plain text, nothing when it is HTML, capped at 200 bytes on a rune boundary. The excerpt is the server's own words and may quote the request; `GET` errors carry no excerpt.
 
@@ -286,6 +286,7 @@ A second submission for the same application updates the existing quick-feedback
 - 2026-10-08 Tenant status ids are hard-coded in one named table for this tenant.
 - 2026-10-08 `review list --stage` keys on `reviewType`, not display names.
 - 2026-10-09 Retry exhaustion: only `429` and Cloudflare challenges are `rate_limited`; 5xx exhaustion is `http_error` exit 1.
+- 2026-10-15 A 2xx whose whole trimmed body is `Retry later` is retried and exhausts to `rate_limited`. Exact-body match only; no general "non-HTML 2xx is retryable" rule, so a changed endpoint stays `parse_error`.
 - 2026-10-09 `review list` ignores `appReviewPermitted`; a 403 on a queue page is fatal `forbidden` after any earlier queue's rows were printed. The flag's semantics are unverified.
 - 2026-10-09 Fatal pre-flight errors (`invalid_flags`, and `invalid_job_id` on list commands) emit no stdout trailer, matching the siblings: nothing was fetched, so nothing is incomplete.
 - 2026-10-09 `review list --stage` is validated by hand because Kong cannot express an optional enum.
