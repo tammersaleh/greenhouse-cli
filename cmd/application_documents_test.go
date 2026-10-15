@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // presignedQuery stands in for what S3 puts on a presigned URL: the

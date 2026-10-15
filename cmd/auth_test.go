@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/auth"
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/auth"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 func TestAuthLoginStdinStatusLogout(t *testing.T) {

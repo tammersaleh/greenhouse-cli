@@ -17,8 +17,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
-	"github.com/tammersaleh/greenhouse-cli/internal/auth"
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/auth"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // testUserID is the synthetic Greenhouse.userId the fake dashboard serves.

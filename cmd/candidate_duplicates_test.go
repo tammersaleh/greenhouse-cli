@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // serveCandidateStatuses installs /plans/<job>/candidates serving one page

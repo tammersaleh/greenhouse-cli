@@ -9,9 +9,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/auth"
-	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/auth"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/greenhouse"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // validationPath is the page login and status fetch to prove a session.

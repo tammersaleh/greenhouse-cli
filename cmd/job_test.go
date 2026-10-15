@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // jobsJSON renders an /alljobs/list body with n synthetic jobs starting at

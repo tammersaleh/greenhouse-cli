@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/api"
-	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/api"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/greenhouse"
 )
 
 // CandidateCmd groups candidate commands.

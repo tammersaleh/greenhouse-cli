@@ -13,7 +13,7 @@ builds:
     goos: [darwin, linux]
     goarch: [amd64, arm64]
     ldflags:
-      - -s -w -X github.com/tammersaleh/greenhouse-cli/cmd.Version={{.Version}}
+      - -s -w -X github.com/tammersaleh/greenhouse-cli/v2/cmd.Version={{.Version}}
 
 archives:
   - formats: [tar.gz]

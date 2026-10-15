@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/greenhouse"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 const (

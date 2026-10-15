@@ -7,7 +7,7 @@ import (
 	"net"
 	"net/url"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // AuthError means Greenhouse rejected the session: a 401 or a redirect to

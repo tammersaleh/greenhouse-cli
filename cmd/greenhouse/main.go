@@ -7,8 +7,8 @@ import (
 	"os"
 
 	"github.com/alecthomas/kong"
-	"github.com/tammersaleh/greenhouse-cli/cmd"
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/cmd"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 func main() {

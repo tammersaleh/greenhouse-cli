@@ -4,7 +4,7 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // page is one fetched page: its rows and whether another page may follow.

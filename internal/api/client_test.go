@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 type seen struct {

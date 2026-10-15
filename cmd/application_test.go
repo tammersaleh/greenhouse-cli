@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // Synthetic payloads for application 2001 of person 1001. Shapes follow the

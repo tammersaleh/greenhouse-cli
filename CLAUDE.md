@@ -191,14 +191,16 @@ The `RELEASE_PAT` repository secret (user-attributed PAT with `repo` scope, shar
 
 ## Distribution
 
-Install and upgrade with `go install`; the Brewfile carries it as a Go tool (`go 'github.com/tammersaleh/greenhouse-cli/cmd/greenhouse'` in `~/dotfiles/public/packages/Brewfile`, read that directory's README before editing), so `~/packages/go` installs and upgrades it. The module is private, so `GOPRIVATE=github.com/tammersaleh/greenhouse-cli` must be set once with `go env -w`; git then clones over HTTPS through the gh credential helper. The binary lands in `$(go env GOBIN)`. `greenhouse version` reports the module version from the build info because `go install` sets no ldflag.
+Install and upgrade with `go install`; the Brewfile carries it as a Go tool (`go 'github.com/tammersaleh/greenhouse-cli/v2/cmd/greenhouse'` in `~/dotfiles/public/packages/Brewfile`, read that directory's README before editing), so `~/packages/go` installs and upgrades it. The module is private, so `GOPRIVATE=github.com/tammersaleh/greenhouse-cli` must be set once with `go env -w`; git then clones over HTTPS through the gh credential helper. The binary lands in `$(go env GOBIN)`. `greenhouse version` reports the module version from the build info because `go install` sets no ldflag.
 
 ```bash
 go env -w GOPRIVATE=github.com/tammersaleh/greenhouse-cli   # once
-go install github.com/tammersaleh/greenhouse-cli/cmd/greenhouse@latest
+go install github.com/tammersaleh/greenhouse-cli/v2/cmd/greenhouse@latest
 ```
 
 No Homebrew formula or cask: a private repo cannot be fetched from the public tap (see lattice-cli's CLAUDE.md for the failed attempt). `.goreleaser.yml` keeps building tarballs for the GitHub Release but has no `homebrew_casks` block. Never add one.
+
+The module path carries `/v2` since 2.0.1: Go refuses `go install ...@v2.0.0` for a module whose path lacks the major suffix ("module path must match major version"), so the 2.0.0 tag is not installable and 2.0.1 renamed the module. A future `feat!:` that cuts 3.0.0 needs the same rename to `/v3` in the same commit (go.mod, every import, the goreleaser ldflag, README, this file, and the Brewfile entry), or the release ships uninstallable.
 
 "Installed and verified" in the Workflow means `go install` of the tag just cut, then `greenhouse version` matching it.
 

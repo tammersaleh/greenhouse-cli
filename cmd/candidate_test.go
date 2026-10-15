@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // candidateRow renders one synthetic candidate entry in the live shape: a

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/api"
-	"github.com/tammersaleh/greenhouse-cli/internal/auth"
-	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/api"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/auth"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/greenhouse"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // CLI is the root command.

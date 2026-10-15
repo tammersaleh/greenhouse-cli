@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/api"
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/api"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // infoResult is what one input produced: its rows, whether the server

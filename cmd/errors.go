@@ -3,8 +3,8 @@ package cmd
 import (
 	"errors"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/greenhouse"
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/greenhouse"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 func asOutputError(err error, target **output.Error) bool {

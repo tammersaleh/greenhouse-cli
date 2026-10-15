@@ -10,7 +10,7 @@ The module is private, so tell Go to skip the proxy once, then install:
 
 ```bash
 go env -w GOPRIVATE=github.com/tammersaleh/greenhouse-cli
-go install github.com/tammersaleh/greenhouse-cli/cmd/greenhouse@latest
+go install github.com/tammersaleh/greenhouse-cli/v2/cmd/greenhouse@latest
 ```
 
 Git clones over HTTPS with your `gh` credentials. The binary lands in `$(go env GOBIN)`.

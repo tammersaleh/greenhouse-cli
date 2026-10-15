@@ -3,7 +3,7 @@ package cmd
 import (
 	"runtime/debug"
 
-	"github.com/tammersaleh/greenhouse-cli/internal/output"
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
 // Version is set at build time via -ldflags. When it is not (go install
