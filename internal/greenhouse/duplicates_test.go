@@ -74,10 +74,11 @@ func TestMergeModalPersons(t *testing.T) {
 	}{
 		{"self is secondary", `{"potentialPrimaryPerson":{"label":"Alice Adams","value":1003},"secondaryPerson":{"label":"Alice Adams","value":1002},"duplicatePersonOptionsPath":"/p","cardDetailsPath":"/c"}`, 1002, []int64{1002, 1003}, false},
 		{"self is primary", `{"potentialPrimaryPerson":{"value":1002},"secondaryPerson":{"value":1003}}`, 1002, []int64{1002, 1003}, false},
-		{"neither is self", `{"potentialPrimaryPerson":{"value":1005},"secondaryPerson":{"value":1004}}`, 1002, []int64{1002, 1004, 1005}, false},
-		{"one value missing", `{"potentialPrimaryPerson":{"value":1003},"secondaryPerson":null}`, 1002, []int64{1002, 1003}, false},
+		{"neither is self", `{"potentialPrimaryPerson":{"value":1005},"secondaryPerson":{"value":1004}}`, 1002, nil, true},
+		{"only self", `{"potentialPrimaryPerson":{"value":1002},"secondaryPerson":null}`, 1002, nil, true},
+		{"self twice", `{"potentialPrimaryPerson":{"value":1002},"secondaryPerson":{"value":1002}}`, 1002, nil, true},
 		{"no values", `{"potentialPrimaryPerson":null,"secondaryPerson":{"label":"x"}}`, 1002, nil, true},
-		{"non-positive ignored", `{"potentialPrimaryPerson":{"value":0},"secondaryPerson":{"value":1003}}`, 1002, []int64{1002, 1003}, false},
+		{"non-positive ignored", `{"potentialPrimaryPerson":{"value":0},"secondaryPerson":{"value":1003}}`, 1002, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var resp MergeModalResponse

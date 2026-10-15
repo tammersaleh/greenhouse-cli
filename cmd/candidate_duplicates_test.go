@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -53,14 +54,14 @@ func serveAlerts(f *fakeGreenhouse, personID, appID int, body string) {
 func serveMergeModal(f *fakeGreenhouse, personID, appID, primary, secondary int) {
 	f.handle(fmt.Sprintf("/people/%d/applications/%d/redesign/merge_modal", personID, appID), func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"potentialPrimaryPerson":{"label":"Bob Brown","value":%d},"secondaryPerson":{"label":"Bob Brown","value":%d},"duplicatePersonOptionsPath":"/people/%d/redesign/merge_search_results","cardDetailsPath":"/people/redesign/duplicate_card_details"}`, primary, secondary, secondary)
+		fmt.Fprintf(w, `{"potentialPrimaryPerson":{"label":"LABEL-MARKER","value":%d},"secondaryPerson":{"label":"LABEL-MARKER","value":%d},"duplicatePersonOptionsPath":"/people/%d/redesign/merge_search_results","cardDetailsPath":"/people/redesign/duplicate_card_details"}`, primary, secondary, secondary)
 	})
 }
 
 const noDuplicate = `{"alerts":{"dwellTime":[],"duplicate":null}}`
 
 func phoneDuplicate(extra string) string {
-	return `{"alerts":{"dwellTime":[{"name":"Bob Brown","profilePath":"/people/1002?application=2002","stageName":"Application Review","dwellTime":5}],"duplicate":{"same_email":false,"same_name":true,"same_phone":true,"same_linkedin":false,"additional_message":"` + extra + `"}}}`
+	return `{"alerts":{"dwellTime":[{"name":"DWELL-MARKER","profilePath":"/people/1002?application=2002","stageName":"DWELL-STAGE-MARKER","dwellTime":5}],"duplicate":{"same_email":false,"same_name":true,"same_phone":true,"same_linkedin":false,"additional_message":"` + extra + `"}}}`
 }
 
 // twoJobs is the default fixture: Alice on both jobs, Bob on the first,
@@ -201,11 +202,43 @@ func TestCandidateDuplicatesStatusRejectedNotAccepted(t *testing.T) {
 	f := newFakeGreenhouse(t)
 	loggedIn(t, f, path, "live-session")
 	_, _, err := run(t, f, "", "candidate", "duplicates", "--status", "rejected")
-	if err == nil || !strings.Contains(err.Error(), "rejected") {
-		t.Fatalf("got %v", err)
+	var oErr *output.Error
+	if err == nil || errors.As(err, &oErr) || !strings.Contains(err.Error(), "--status") || !strings.Contains(err.Error(), "rejected") {
+		t.Fatalf("want kong's enum error naming the flag and the value, got %v", err)
 	}
 	if len(f.seen()) != 0 {
 		t.Fatal("no request before flag validation")
+	}
+}
+
+func TestCandidateDuplicatesPagingFlagsRejected(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	twoJobs(f)
+	for _, flag := range [][]string{{"--all"}, {"--cursor", "2"}, {"--limit", "5"}} {
+		_, _, err := run(t, f, "", append([]string{"candidate", "duplicates"}, flag...)...)
+		var oErr *output.Error
+		if err == nil || errors.As(err, &oErr) || !strings.Contains(err.Error(), flag[0]) {
+			t.Fatalf("%v: want kong's unknown flag error, got %v", flag, err)
+		}
+	}
+	if len(f.seen()) != 0 {
+		t.Fatal("rejected flags must not reach the network")
+	}
+}
+
+func TestCandidateDuplicatesRepeatedJobSweptOnce(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	twoJobs(f)
+	rows, _, err := run(t, f, "", "candidate", "duplicates", "--job", "100", "--job", "101", "--job", "100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || f.count("/plans/100/candidates") != 1 {
+		t.Fatalf("rows %d, job 100 fetched %d times", len(rows), f.count("/plans/100/candidates"))
 	}
 }
 
@@ -300,10 +333,12 @@ func TestCandidateDuplicatesCrossPerson(t *testing.T) {
 	if !reflect.DeepEqual(merges, []string{"/people/1002/applications/2002/redesign/merge_modal", "/people/1003/applications/2003/redesign/merge_modal"}) {
 		t.Fatalf("merges %v", merges)
 	}
-	// Nothing from the labels or the message leaks into stdout.
-	for _, r := range rows {
-		if s := fmt.Sprint(r); strings.Contains(s, "may be a duplicate") || strings.Contains(s, "profilePath") {
-			t.Fatalf("leaked alert text: %s", s)
+	// Nothing from the labels, dwell entries, or the message leaks into
+	// stdout or stderr.
+	all := fmt.Sprint(rows) + stderr
+	for _, leak := range []string{"may be a duplicate", "profilePath", "LABEL-MARKER", "DWELL-MARKER", "DWELL-STAGE-MARKER"} {
+		if strings.Contains(all, leak) {
+			t.Fatalf("leaked %q: %s", leak, all)
 		}
 	}
 }
@@ -502,14 +537,74 @@ func TestCandidateDuplicatesCrossPersonRateLimitedFatal(t *testing.T) {
 	f := newFakeGreenhouse(t)
 	loggedIn(t, f, path, "live-session")
 	twoJobs(f)
-	f.handle("/people/1001/applications/2001/redesign/alerts", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
+	// Alice is a private candidate (inline row), then Bob's alerts are rate
+	// limited (fatal): the trailer carries both the count and the error.
+	f.handle("/people/1001/applications/2001/redesign/alerts", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	f.handle("/people/1002/applications/2002/redesign/alerts", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
 	rows, _, err := run(t, f, "", "candidate", "duplicates", "--cross-person")
 	wantExit(t, err, output.ExitRateLimit, "rate_limited")
-	if m := meta(t, rows); m["has_more"] != true || m["error"] != "rate_limited" {
+	if len(rows) != 3 || rows[1]["error"] != "forbidden" {
+		t.Fatalf("rows %v", rows)
+	}
+	if m := meta(t, rows); m["has_more"] != true || m["error"] != "rate_limited" || m["error_count"] != float64(1) {
 		t.Fatalf("meta %v", m)
 	}
-	if f.count("/people/1002/applications/2002/redesign/alerts") != 0 {
+	if f.count("/people/1003/applications/2003/redesign/alerts") != 0 {
 		t.Fatal("a fatal error stops the pass")
+	}
+}
+
+func TestCandidateDuplicatesRowOrder(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveJobPages(f, jobsJSON(100, 2, 2))
+	// Sweep order: Carol, Alice, Bob on job 100; Alice, Carol on job 101.
+	serveCandidateStatuses(f, "100", map[string][]string{"4000005006": {candidatesHTML([]string{
+		candidateRow(1003, 2001, "Carol Chen", "", activeStatus("Offer", "")),
+		candidateRow(1001, 2002, "Alice Adams", "", activeStatus("Onsite", "")),
+		candidateRow(1002, 2003, "Bob Brown", "", activeStatus("Onsite", "")),
+	})}})
+	serveCandidateStatuses(f, "101", map[string][]string{"4000005006": {candidatesHTML([]string{
+		candidateRow(1001, 2004, "Alice Adams", "", activeStatus("Offer", "")),
+		candidateRow(1003, 2005, "Carol Chen", "", activeStatus("Offer", "")),
+	})}})
+	// Two pairs, each surfaced from both sides; Bob pairs with 1009
+	// (outside the sweep), Alice with Carol.
+	serveAlerts(f, 1003, 2001, phoneDuplicate(""))
+	serveMergeModal(f, 1003, 2001, 1001, 1003)
+	serveAlerts(f, 1001, 2002, phoneDuplicate(""))
+	serveMergeModal(f, 1001, 2002, 1003, 1001)
+	serveAlerts(f, 1002, 2003, `{"alerts":{"duplicate":{"same_linkedin":true}}}`)
+	serveMergeModal(f, 1002, 2003, 1009, 1002)
+	rows, _, err := run(t, f, "", "candidate", "duplicates", "--cross-person")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][]any
+	for _, r := range rows[:len(rows)-1] {
+		got = append(got, []any{r["person_ids"], r["matches"]})
+	}
+	want := [][]any{
+		{[]any{float64(1003)}, []any{"same_person"}},
+		{[]any{float64(1001)}, []any{"same_person"}},
+		{[]any{float64(1001), float64(1003)}, []any{"same_name", "same_phone"}},
+		{[]any{float64(1002), float64(1009)}, []any{"same_linkedin"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("order\n got %v\nwant %v", got, want)
+	}
+	// The Alice-Carol pair lists every swept application of both, in
+	// sweep order.
+	var apps []float64
+	for _, a := range rows[2]["applications"].([]any) {
+		apps = append(apps, a.(map[string]any)["application_id"].(float64))
+	}
+	if !reflect.DeepEqual(apps, []float64{2001, 2002, 2004, 2005}) {
+		t.Fatalf("applications %v", apps)
+	}
+	if f.count("/people/1001/applications/2002/redesign/merge_modal") != 1 || f.count("/people/1003/applications/2001/redesign/merge_modal") != 1 {
+		t.Fatal("both sides of a pair are read; only the first is printed")
 	}
 }
 

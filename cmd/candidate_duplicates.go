@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,7 +32,9 @@ func (c *CandidateDuplicatesCmd) Run(cli *CLI) error {
 		if err != nil {
 			return err
 		}
-		jobIDs = append(jobIDs, id)
+		if !slices.Contains(jobIDs, id) {
+			jobIDs = append(jobIDs, id)
+		}
 	}
 	statuses := []int64{greenhouse.StageStatusIDs["active"]}
 	if c.Status == "all" {

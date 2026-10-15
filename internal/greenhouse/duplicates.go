@@ -64,16 +64,20 @@ type IDOption struct {
 	Value *int64 `json:"value"`
 }
 
-// Persons returns the person ids the modal pairs, ascending and including
-// self (the person whose application was asked about). A modal that names
-// no person other than self is a ParseError: the pair cannot be reported.
+// Persons returns the person ids the modal pairs, ascending. One of them
+// must be self (the person whose application was asked about) and another
+// must differ from it; otherwise the modal does not describe a pair
+// involving self and it is a ParseError.
 func (m *MergeModalResponse) Persons(self int64) ([]int64, error) {
-	ids := []int64{self}
+	var ids []int64
 	for _, o := range []*IDOption{m.PotentialPrimaryPerson, m.SecondaryPerson} {
 		if o == nil || o.Value == nil || *o.Value <= 0 || slices.Contains(ids, *o.Value) {
 			continue
 		}
 		ids = append(ids, *o.Value)
+	}
+	if !slices.Contains(ids, self) {
+		return nil, &ParseError{What: "merge_modal does not name the person asked about"}
 	}
 	if len(ids) < 2 {
 		return nil, &ParseError{What: "merge_modal names no counterpart person"}
