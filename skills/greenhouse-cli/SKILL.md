@@ -58,6 +58,7 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 | Count per stage | `greenhouse job pipeline 4563558006` | `input`, `job_id`, `stage`, `order`, `count`, `reviewable`, `review_permitted`, `interview_stage_id` (reviewable stages only) |
 | What is waiting on the job | `greenhouse job tasks 4563558006` | `input`, `job_id`, `application_review_count`, `hiring_manager_review_count`, `needs_decision_all`, `needs_decision_mine`, `needs_interview_all`, `needs_interview_mine`, `interviews_today`, `scorecards_due`, `forms_to_send`, `forms`, `take_home_to_send`, `take_home_to_grade`, `offers_count`, `alerts_count` |
 | Candidates on a job | `greenhouse candidate list --job 4563558006 [--stage "Onsite"] [--status active\|rejected\|hired] [--cursor 2] [--all]` | `job_id`, `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, `status_text`, `url` |
+| People who applied more than once | `greenhouse candidate duplicates [--job 4563558006 ...] [--status active\|all] [--cross-person]` | `person_ids`, `matches` (`same_person`, or the alert flags `same_email`, `same_name`, `same_phone`, `same_linkedin`), `applications` (`[{person_id, application_id, job_id, job_name, stage, status_text, url}]`), `url` |
 | Review queue | `greenhouse review list --job 4563558006 [--stage application_review\|hiring_manager_review]` | `job_id`, `review_type`, `application_id`, `person_id`, `position`, `total`, `url` |
 | Candidate and application detail | `greenhouse application get <app>...` | `input`, `application_id`, `person_id`, `job_id`, `job_name`, `job_location`, `applied_at`, `applied_at_iso`, `name`, `first_name`, `last_name`, `preferred_name`, `pronouns`, `emails`, `phones`, `addresses`, `location`, `company`, `title`, `employment`, `education`, `websites`, `source`, `is_referral`, `is_internal`, `is_agency`, `is_private`, `tags`, `followed`, `current_stage`, `current_stage_id`, `has_resume`, `custom_fields`, `url` |
 | Stage history | `greenhouse application stages <app>...` | `input`, `application_id`, `stage_id`, `interview_stage_id`, `stage`, `order`, `is_current`, `app_reviewable`, `entered_at`, `exited_at`, `days_in_stage`, `task_count`, `tasks` (`[{type, status, name, action_time}]`) |
@@ -108,6 +109,16 @@ What happened with this candidate: `greenhouse application activity <app>`
 <app>` for `overall_recommendation` and `body_text`. `application stages`
 gives the dates in and out of each stage.
 
+Who applied to several roles, or exists twice in Greenhouse: `greenhouse
+candidate duplicates` (all open jobs, active applications, about 20 seconds)
+and read `applications[]` for the jobs and stages. Add `--cross-person` for
+Greenhouse's own duplicate-person pairs (one request per person, about a
+minute more); a pair's second person often has no application in the sweep,
+so `applications` may cover one person only. `--status all` includes
+rejected and hired applications and takes minutes. Exit 1 with
+`error_count` on the trailer means a private candidate could not be checked;
+the rows above are still complete for everyone else.
+
 What is scheduled: `greenhouse application interviews <app>` and filter on
 `status` and `scheduled_at`. `scheduled_at` can be null while `status` is
 `COMPLETE` for scorecard-only interviews (`scorecard_only: true`).
@@ -131,6 +142,9 @@ What is scheduled: `greenhouse application interviews <app>` and filter on
   file; a `download_failed` row means rerun. Join URLs for video calls are
   stripped too.
 - `job list` fits on one page in practice; `--all` is harmless.
+- `candidate duplicates` has no `--cursor` or `--all`: it always sweeps
+  everything asked for. A trailer with `error` and `has_more: true` means
+  the sweep stopped early and the rows above are incomplete; rerun it.
 - `review list` `total` is the count of entries in that queue, computed
   client-side. Greenhouse's own totals on the page are wrong.
 - `application activity` sets `has_more: true` on the trailer when the feed

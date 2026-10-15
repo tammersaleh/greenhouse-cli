@@ -62,6 +62,16 @@ greenhouse candidate list --job 4563558006 --status rejected --cursor 2
 
 Greenhouse renders the candidate table 30 rows per page, so `--limit` is rejected. `--cursor N` is the page number, `--all` walks pages, and `has_more` comes from the page's pagination links. `--stage` is the stage display name exactly as Greenhouse shows it. Rows carry `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, `status_text`, and `url` (the candidate profile, `<api-url>/people/<person>?application_id=<app>`). For rejected and hired candidates `status_text` is the status and date ("Rejected Sep 30, 2026") and `stage` is the stage they left from.
 
+### Duplicate candidates
+
+```bash
+greenhouse candidate duplicates                                  # one person, several applications, across every open job
+greenhouse candidate duplicates --job 4551308006 --job 4551309006 --status all
+greenhouse candidate duplicates --cross-person                   # also Greenhouse's own "possible duplicate" pairs
+```
+
+Sweeps every page of `candidate list` for the jobs (default: all open jobs, active applications) and prints one row per person holding more than one application: `person_ids`, `matches` (`["same_person"]`), `applications` (`[{person_id, application_id, job_id, job_name, stage, status_text, url}]`), `url` (the person's profile). `--status all` adds the rejected and hired sweeps. `--cross-person` then reads Greenhouse's duplicate alert once per person and emits a row per flagged pair of person records with `matches` from `same_email`, `same_name`, `same_phone`, `same_linkedin`; the counterpart's applications are listed only when the sweep covered them. A private candidate the session cannot open is an inline `forbidden` row with `error_count` on the trailer. Live on 18 open jobs: the default sweep is about 25 requests and 20 seconds, `--cross-person` adds one request per person (about 270, 75 seconds in all), and `--status all` is about 220 requests and 4 minutes.
+
 ### Review queue
 
 ```bash
