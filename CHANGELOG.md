@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.1](https://github.com/tammersaleh/greenhouse-cli/compare/v1.4.0...v1.4.1) (2026-10-15)
+
+
+### Bug Fixes
+
+* parse candidate lists with prospects and linkless rows ([7530ce5](https://github.com/tammersaleh/greenhouse-cli/commit/7530ce555738470de910d65b3ee31f421164c3cc))
+* pin candidate list prospect marker and linkless name ([6c85c0d](https://github.com/tammersaleh/greenhouse-cli/commit/6c85c0d16bab07d2f6c793e819b2cf53c471a345))
+
 ## [1.4.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.3.0...v1.4.0) (2026-10-14)
 
 
