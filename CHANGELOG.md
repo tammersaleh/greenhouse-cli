@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.2](https://github.com/tammersaleh/greenhouse-cli/compare/v2.0.1...v2.0.2) (2026-10-15)
+
+
+### Bug Fixes
+
+* retry a 2xx whose body is Retry later and exhaust to rate_limited ([20c744b](https://github.com/tammersaleh/greenhouse-cli/commit/20c744b6da2298bc66dbc7096ee574c79b35f3ce))
+
 ## [2.0.1](https://github.com/tammersaleh/greenhouse-cli/compare/v2.0.0...v2.0.1) (2026-10-15)
 
 
