@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.5.0...v1.6.0) (2026-10-15)
+
+
+### Features
+
+* emit questions on application get rows ([98ea4b3](https://github.com/tammersaleh/greenhouse-cli/commit/98ea4b34e9ebaa9c4f17456cebb8950e4a39506f))
+
 ## [1.5.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.4.1...v1.5.0) (2026-10-15)
 
 
