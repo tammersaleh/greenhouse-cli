@@ -103,12 +103,40 @@ type CandidateDetails struct {
 }
 
 // ApplicationDetails is GET .../redesign/application_details.
+// jobPostQuestions is nil when the key is null or absent.
 type ApplicationDetails struct {
 	Details struct {
 		ApplicationDate string `json:"applicationDate"`
 		JobName         string `json:"jobName"`
 		JobLocation     string `json:"jobLocation"`
 	} `json:"details"`
+	JobPostQuestions *jobPostQuestions `json:"jobPostQuestions"`
+}
+
+// jobPostQuestions is the job post's application questions with this
+// candidate's answers. status is "submitted" or "to_be_sent" (then
+// questions is empty); neither changes the row.
+type jobPostQuestions struct {
+	Questions []jobPostQuestion `json:"questions"`
+}
+
+// jobPostQuestion is one jobPostQuestions.questions[] entry. value is a
+// string live (plain or an HTML fragment) but is kept raw so any other
+// shape passes through like a custom field value. description is not read.
+type jobPostQuestion struct {
+	Label   string          `json:"label"`
+	Value   json.RawMessage `json:"value"`
+	Private bool            `json:"private"`
+}
+
+// QuestionAnswer is one application get questions[] entry. Answer is the
+// value as served (null when unanswered); AnswerText is its BodyText when
+// it is a string, null otherwise.
+type QuestionAnswer struct {
+	Question   string  `json:"question"`
+	Answer     any     `json:"answer"`
+	AnswerText *string `json:"answer_text"`
+	Private    bool    `json:"private"`
 }
 
 // CandidateHeader is GET /candidate_profiles/<person>/header. resume is
@@ -235,39 +263,40 @@ type Activity struct {
 
 // ApplicationRow is one application get row.
 type ApplicationRow struct {
-	Input          string         `json:"input"`
-	ApplicationID  int64          `json:"application_id"`
-	PersonID       int64          `json:"person_id"`
-	JobID          int64          `json:"job_id"`
-	JobName        string         `json:"job_name"`
-	JobLocation    string         `json:"job_location"`
-	AppliedAt      string         `json:"applied_at"`
-	AppliedAtISO   string         `json:"applied_at_iso,omitempty"`
-	Name           string         `json:"name"`
-	FirstName      string         `json:"first_name"`
-	LastName       string         `json:"last_name"`
-	PreferredName  *string        `json:"preferred_name"`
-	Pronouns       *string        `json:"pronouns"`
-	Emails         []LabeledValue `json:"emails"`
-	Phones         []LabeledValue `json:"phones"`
-	Addresses      []LabeledValue `json:"addresses"`
-	Location       *string        `json:"location"`
-	Company        *string        `json:"company"`
-	Title          *string        `json:"title"`
-	Employment     []any          `json:"employment"`
-	Education      []any          `json:"education"`
-	Websites       []any          `json:"websites"`
-	Source         string         `json:"source"`
-	IsReferral     bool           `json:"is_referral"`
-	IsInternal     bool           `json:"is_internal"`
-	IsAgency       bool           `json:"is_agency"`
-	IsPrivate      bool           `json:"is_private"`
-	Tags           []string       `json:"tags"`
-	Followed       bool           `json:"followed"`
-	CurrentStage   *string        `json:"current_stage"`
-	CurrentStageID *int64         `json:"current_stage_id"`
-	HasResume      bool           `json:"has_resume"`
-	CustomFields   map[string]any `json:"custom_fields"`
+	Input          string           `json:"input"`
+	ApplicationID  int64            `json:"application_id"`
+	PersonID       int64            `json:"person_id"`
+	JobID          int64            `json:"job_id"`
+	JobName        string           `json:"job_name"`
+	JobLocation    string           `json:"job_location"`
+	AppliedAt      string           `json:"applied_at"`
+	AppliedAtISO   string           `json:"applied_at_iso,omitempty"`
+	Name           string           `json:"name"`
+	FirstName      string           `json:"first_name"`
+	LastName       string           `json:"last_name"`
+	PreferredName  *string          `json:"preferred_name"`
+	Pronouns       *string          `json:"pronouns"`
+	Emails         []LabeledValue   `json:"emails"`
+	Phones         []LabeledValue   `json:"phones"`
+	Addresses      []LabeledValue   `json:"addresses"`
+	Location       *string          `json:"location"`
+	Company        *string          `json:"company"`
+	Title          *string          `json:"title"`
+	Employment     []any            `json:"employment"`
+	Education      []any            `json:"education"`
+	Websites       []any            `json:"websites"`
+	Source         string           `json:"source"`
+	IsReferral     bool             `json:"is_referral"`
+	IsInternal     bool             `json:"is_internal"`
+	IsAgency       bool             `json:"is_agency"`
+	IsPrivate      bool             `json:"is_private"`
+	Tags           []string         `json:"tags"`
+	Followed       bool             `json:"followed"`
+	CurrentStage   *string          `json:"current_stage"`
+	CurrentStageID *int64           `json:"current_stage_id"`
+	HasResume      bool             `json:"has_resume"`
+	CustomFields   map[string]any   `json:"custom_fields"`
+	Questions      []QuestionAnswer `json:"questions"`
 	// URL is built by the CLI from --api-url (PageURL) and the ids. The
 	// raw passthroughs above go through StripPaths; this typed field does
 	// not, and a key named exactly "url" is exempt from it anyway.
@@ -296,7 +325,7 @@ func NewApplicationRow(input string, appID, personID int64, cd *CandidateDetails
 		Source: hd.StatusLabels.Source.Display, IsReferral: hd.StatusLabels.Source.Referral,
 		IsInternal: hd.StatusLabels.Source.Internal, IsAgency: hd.StatusLabels.Source.Agency,
 		IsPrivate: hd.StatusLabels.IsPrivate, Tags: make([]string, 0, len(hd.Tags)), Followed: hd.IsFollowed,
-		HasResume: hd.Resume != nil, CustomFields: map[string]any{},
+		HasResume: hd.Resume != nil, CustomFields: map[string]any{}, Questions: []QuestionAnswer{},
 		URL: pages.Application(personID, appID),
 	}
 	if iso, ok := HumanDateISO(ad.Details.ApplicationDate); ok {
@@ -330,6 +359,23 @@ func NewApplicationRow(input string, appID, personID int64, cd *CandidateDetails
 			return nil, &ParseError{What: fmt.Sprintf("customFields %q value: %v", f.Name, err)}
 		}
 		row.CustomFields[f.Name] = StripPaths(v)
+	}
+	if ad.JobPostQuestions != nil {
+		for _, q := range ad.JobPostQuestions.Questions {
+			qa := QuestionAnswer{Question: q.Label, Private: q.Private}
+			if len(q.Value) > 0 && string(q.Value) != "null" {
+				var v any
+				if err := json.Unmarshal(q.Value, &v); err != nil {
+					return nil, &ParseError{What: fmt.Sprintf("jobPostQuestions %q value: %v", q.Label, err)}
+				}
+				qa.Answer = StripPaths(v)
+				if s, ok := v.(string); ok {
+					text := BodyText(s)
+					qa.AnswerText = &text
+				}
+			}
+			row.Questions = append(row.Questions, qa)
+		}
 	}
 	return row, nil
 }

@@ -87,7 +87,14 @@ const testCandidateDetails = `{
   "referralFields":[]
 }`
 
-const testApplicationDetails = `{"details":{"applicationDate":"September 14, 2026","jobName":"Example Engineer","jobLocation":"Remote"},"formsPath":"/f","customFieldsPath":"/c"}`
+const testApplicationDetails = `{"details":{"applicationDate":"September 14, 2026","jobName":"Example Engineer","jobLocation":"Remote"},"formsPath":"/f","customFieldsPath":"/c",
+  "jobPostQuestions":{"status":"submitted","submitted_through":"Example Engineer","paths":{"sendJobPostQuestionsPath":"/s"},"questions":[
+    {"id":1,"label":"Willing to relocate?","value":"<p>Yes</p>","description":"","private":false},
+    {"id":2,"label":"Portfolio","value":"<p><a href=\"https://example.com\">https://example.com</a> &amp; more</p>","description":"Share a link","private":false},
+    {"id":3,"label":"Desired salary","value":"120000","description":"","private":true},
+    {"id":4,"label":"Start date","value":null,"description":"","private":false},
+    {"id":5,"label":"Office","value":{"label":"Remote","icon_path":"/i"},"description":"","private":false}
+  ]}}`
 
 const testHeader = `{
   "statusLabels":{"isPrivate":false,"source":{"referral":true,"internal":false,"agency":false,"display":"Referral","display_url":null}},
@@ -157,6 +164,11 @@ func TestNewApplicationRow(t *testing.T) {
 		`"source":"Referral","is_referral":true,"is_internal":false,"is_agency":false,"is_private":false,"tags":["tag-a","tag-b"],"followed":true,` +
 		`"current_stage":"Phone Screen","current_stage_id":3002,"has_resume":true,` +
 		`"custom_fields":{"LinkedIn":"https://www.linkedin.com/in/example","Salary":{"amount":1,"unit":"USD"}},` +
+		`"questions":[{"question":"Willing to relocate?","answer":"<p>Yes</p>","answer_text":"Yes","private":false},` +
+		`{"question":"Portfolio","answer":"<p><a href=\"https://example.com\">https://example.com</a> &amp; more</p>","answer_text":"https://example.com & more","private":false},` +
+		`{"question":"Desired salary","answer":"120000","answer_text":"120000","private":true},` +
+		`{"question":"Start date","answer":null,"answer_text":null,"private":false},` +
+		`{"question":"Office","answer":{"label":"Remote"},"answer_text":null,"private":false}],` +
 		`"url":"https://gh.example/people/1001?application_id=2001"}`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
@@ -182,7 +194,7 @@ func TestNewApplicationRowNullsAndEmpties(t *testing.T) {
 		`"applied_at":"not a date"`, `"preferred_name":"Bobby"`, `"pronouns":null`, `"location":null`,
 		`"company":null`, `"title":null`, `"emails":[]`, `"phones":[]`, `"addresses":[]`,
 		`"employment":[]`, `"education":[]`, `"websites":[]`, `"tags":[]`, `"has_resume":false`,
-		`"current_stage":null`, `"current_stage_id":null`, `"custom_fields":{}`, `"is_private":true`,
+		`"current_stage":null`, `"current_stage_id":null`, `"custom_fields":{}`, `"is_private":true`, `"questions":[]`,
 	} {
 		if !contains(got, want) {
 			t.Errorf("missing %s in %s", want, got)
@@ -325,6 +337,40 @@ func TestNewActivityRows(t *testing.T) {
 	}
 	if third := jsonOf(t, rows[2]); !contains(third, `"email_cc":"bob@example.com"`) || contains(third, "email_from") {
 		t.Errorf("row 3: %s", third)
+	}
+}
+
+func TestNewApplicationRowQuestionsAbsentOrEmpty(t *testing.T) {
+	// jobPostQuestions null or absent, or questions null or empty (the
+	// to_be_sent state), is questions: [], never a ParseError.
+	cd := decode[CandidateDetails](t, `{"candidateName":{"full_name":"Bob Brown"},"details":{}}`)
+	hd := decode[CandidateHeader](t, `{"statusLabels":{"source":{}}}`)
+	st := decode[ApplicationStagesResponse](t, `{"applicationStages":[]}`)
+	for name, ad := range map[string]string{
+		"absent":          `{"details":{}}`,
+		"null":            `{"details":{},"jobPostQuestions":null}`,
+		"questions null":  `{"details":{},"jobPostQuestions":{"status":"to_be_sent","questions":null}}`,
+		"questions empty": `{"details":{},"jobPostQuestions":{"status":"to_be_sent","submitted_through":null,"questions":[]}}`,
+	} {
+		row, err := NewApplicationRow("2002", 2002, 1002, cd, decode[ApplicationDetails](t, ad), hd, st, testPageURL)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := jsonOf(t, row); !contains(got, `"questions":[]`) {
+			t.Errorf("%s: missing questions: [] in %s", name, got)
+		}
+	}
+}
+
+func TestNewApplicationRowQuestionBadValue(t *testing.T) {
+	cd := decode[CandidateDetails](t, `{"candidateName":{"full_name":"Bob Brown"},"details":{}}`)
+	hd := decode[CandidateHeader](t, `{"statusLabels":{"source":{}}}`)
+	st := decode[ApplicationStagesResponse](t, `{"applicationStages":[]}`)
+	ad := &ApplicationDetails{}
+	ad.JobPostQuestions = &jobPostQuestions{Questions: []jobPostQuestion{{Label: "Q", Value: json.RawMessage(`{bad`)}}}
+	var pe *ParseError
+	if _, err := NewApplicationRow("2002", 2002, 1002, cd, ad, hd, st, testPageURL); !errors.As(err, &pe) {
+		t.Fatalf("undecodable question value: %v", err)
 	}
 }
 

@@ -24,7 +24,10 @@ const appCandidateDetailsJSON = `{
     "websites":[{"url":"https://example.com","website_type":"Personal","edit_path":"/w"}]},
   "pronouns":null,"location":null}`
 
-const appApplicationDetailsJSON = `{"details":{"applicationDate":"September 14, 2026","jobName":"Example Engineer","jobLocation":"Remote"},"formsPath":"/f"}`
+const appApplicationDetailsJSON = `{"details":{"applicationDate":"September 14, 2026","jobName":"Example Engineer","jobLocation":"Remote"},"formsPath":"/f",
+  "jobPostQuestions":{"status":"submitted","paths":{"sendJobPostQuestionsPath":"/s"},"questions":[
+    {"id":1,"label":"Willing to relocate?","value":"<p>Yes</p>","description":"","private":false},
+    {"id":2,"label":"Desired salary","value":null,"description":"","private":true}]}}`
 
 func appHeaderJSON(resume bool) string {
 	r := "null"
@@ -177,6 +180,9 @@ func TestApplicationGet(t *testing.T) {
 	}
 	if fmt.Sprint(row["websites"]) != "[map[url:https://example.com website_type:Personal]]" || fmt.Sprint(row["employment"]) != "[]" || fmt.Sprint(row["education"]) != "[]" {
 		t.Errorf("passthroughs: %v %v %v", row["websites"], row["employment"], row["education"])
+	}
+	if fmt.Sprint(row["questions"]) != "[map[answer:<p>Yes</p> answer_text:Yes private:false question:Willing to relocate?] map[answer:<nil> answer_text:<nil> private:true question:Desired salary]]" {
+		t.Errorf("questions: %v", row["questions"])
 	}
 	if _, ok := row["resume"]; ok {
 		t.Error("leaked resume")
