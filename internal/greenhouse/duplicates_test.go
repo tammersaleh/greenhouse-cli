@@ -78,7 +78,7 @@ func TestMergeModalPersons(t *testing.T) {
 		{"only self", `{"potentialPrimaryPerson":{"value":1002},"secondaryPerson":null}`, 1002, nil, true},
 		{"self twice", `{"potentialPrimaryPerson":{"value":1002},"secondaryPerson":{"value":1002}}`, 1002, nil, true},
 		{"no values", `{"potentialPrimaryPerson":null,"secondaryPerson":{"label":"x"}}`, 1002, nil, true},
-		{"non-positive ignored", `{"potentialPrimaryPerson":{"value":0},"secondaryPerson":{"value":1003}}`, 1002, nil, true},
+		{"non-positive counterpart ignored", `{"potentialPrimaryPerson":{"value":1002},"secondaryPerson":{"value":0}}`, 1002, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var resp MergeModalResponse

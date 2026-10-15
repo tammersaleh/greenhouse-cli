@@ -569,14 +569,16 @@ func TestCandidateDuplicatesRowOrder(t *testing.T) {
 		candidateRow(1001, 2004, "Alice Adams", "", activeStatus("Offer", "")),
 		candidateRow(1003, 2005, "Carol Chen", "", activeStatus("Offer", "")),
 	})}})
-	// Two pairs, each surfaced from both sides; Bob pairs with 1009
-	// (outside the sweep), Alice with Carol.
-	serveAlerts(f, 1003, 2001, phoneDuplicate(""))
-	serveMergeModal(f, 1003, 2001, 1001, 1003)
+	// Two pairs. Carol (swept first) pairs with 1009, outside the sweep;
+	// Alice and Bob pair with each other, surfaced from both sides. Sorted
+	// by id the Alice-Bob pair would come first, so the order proves first
+	// appearance.
+	serveAlerts(f, 1003, 2001, `{"alerts":{"duplicate":{"same_linkedin":true}}}`)
+	serveMergeModal(f, 1003, 2001, 1009, 1003)
 	serveAlerts(f, 1001, 2002, phoneDuplicate(""))
-	serveMergeModal(f, 1001, 2002, 1003, 1001)
-	serveAlerts(f, 1002, 2003, `{"alerts":{"duplicate":{"same_linkedin":true}}}`)
-	serveMergeModal(f, 1002, 2003, 1009, 1002)
+	serveMergeModal(f, 1001, 2002, 1002, 1001)
+	serveAlerts(f, 1002, 2003, phoneDuplicate(""))
+	serveMergeModal(f, 1002, 2003, 1002, 1001)
 	rows, _, err := run(t, f, "", "candidate", "duplicates", "--cross-person")
 	if err != nil {
 		t.Fatal(err)
@@ -588,22 +590,22 @@ func TestCandidateDuplicatesRowOrder(t *testing.T) {
 	want := [][]any{
 		{[]any{float64(1003)}, []any{"same_person"}},
 		{[]any{float64(1001)}, []any{"same_person"}},
-		{[]any{float64(1001), float64(1003)}, []any{"same_name", "same_phone"}},
-		{[]any{float64(1002), float64(1009)}, []any{"same_linkedin"}},
+		{[]any{float64(1003), float64(1009)}, []any{"same_linkedin"}},
+		{[]any{float64(1001), float64(1002)}, []any{"same_name", "same_phone"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("order\n got %v\nwant %v", got, want)
 	}
-	// The Alice-Carol pair lists every swept application of both, in
-	// sweep order.
+	// The Alice-Bob pair lists every swept application of both, in sweep
+	// order.
 	var apps []float64
-	for _, a := range rows[2]["applications"].([]any) {
+	for _, a := range rows[3]["applications"].([]any) {
 		apps = append(apps, a.(map[string]any)["application_id"].(float64))
 	}
-	if !reflect.DeepEqual(apps, []float64{2001, 2002, 2004, 2005}) {
+	if !reflect.DeepEqual(apps, []float64{2002, 2003, 2004}) {
 		t.Fatalf("applications %v", apps)
 	}
-	if f.count("/people/1001/applications/2002/redesign/merge_modal") != 1 || f.count("/people/1003/applications/2001/redesign/merge_modal") != 1 {
+	if f.count("/people/1001/applications/2002/redesign/merge_modal") != 1 || f.count("/people/1002/applications/2003/redesign/merge_modal") != 1 {
 		t.Fatal("both sides of a pair are read; only the first is printed")
 	}
 }
