@@ -64,7 +64,7 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 | Stage history | `greenhouse application stages <app>...` | `input`, `application_id`, `stage_id`, `interview_stage_id`, `stage`, `order`, `is_current`, `app_reviewable`, `entered_at`, `exited_at`, `days_in_stage`, `task_count`, `tasks` (`[{type, status, name, action_time}]`) |
 | Interviews, scheduled or not | `greenhouse application interviews <app>...` | `input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview`, `interview_id`, `interview_step_id`, `status`, `scheduled_at`, `ends_at`, `location`, `video_provider`, `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]`), `scorecard_submitted`, `take_home_test`, `scorecard_only`, `priority` |
 | Submitted scorecards | `greenhouse application scorecards <app>...` | `input`, `application_id`, `scorecard_id`, `interview`, `interviewer`, `submitted_at`, `overall_recommendation`, `edited`, `body`, `body_text`, `attributes`, `questions` |
-| Leave a review rating (writes) | `greenhouse review feedback <app> --rating definitely_not\|no\|yes\|strong_yes [--notes TEXT]` | `input`, `application_id`, `person_id`, `scorecard_id`, `rating`, `notes`, `submitted_at` |
+| Leave a review rating (writes) | `greenhouse review feedback <app> --rating strong_no\|no\|yes\|strong_yes [--notes TEXT]` | `input`, `application_id`, `person_id`, `scorecard_id`, `rating`, `notes`, `submitted_at` |
 | Attached files, optionally downloaded | `greenhouse application documents <app>... [--type resume\|cover_letter\|other] [--out DIR]` | `input`, `application_id`, `document_id`, `type`, `extension`, `display_name`, `file_name`, `visibility`, `virus_status`, `stage_name`, `from_profile`, plus `path` and `bytes` with `--out` |
 | Activity feed | `greenhouse application activity <app>...` | `input`, `application_id`, `activity_id`, `kind` (`activity`, `email`, `interview`, `note`), `author`, `created_at`, `subject`, `visibility`, `email_from`, `email_to`, `email_cc`, `body`, `body_text` |
 
@@ -87,6 +87,11 @@ said which application to rate and how; never infer a rating from a
 scorecard or resume. The application must be in a reviewable stage
 (`application_review` or `hiring_manager_review` in `review list`); otherwise
 the command exits 1 with `not_reviewable`.
+
+The row's `rating` uses the same names as `overall_recommendation` on
+`application scorecards` (`strong_no`, `no`, `yes`, `strong_yes`), so verify
+a write by comparing the two directly. `definitely_not` is accepted as an
+alias of `strong_no` on input only.
 
 A second run on the same application updates the same scorecard rather than
 adding one. `write_outcome_unknown` (exit 1) means the POST failed after

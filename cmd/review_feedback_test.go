@@ -28,7 +28,7 @@ func preflightJSON(currentScorecard string) string {
 // it (preflight current_scorecard and the POST response, verified
 // 2026-10-14): the notes as submitted in raw_body, wrapped in markup in body.
 func scorecardJSON(id int64, rating int, notes, submittedAt string) string {
-	key, _ := greenhouse.RatingName(rating)
+	key := greenhouse.DecisionKey(rating)
 	body := ""
 	if notes != "" {
 		body = "<p>" + html.EscapeString(notes) + "</p>"
@@ -154,8 +154,8 @@ func TestReviewFeedbackRatingValidatedBeforeNetwork(t *testing.T) {
 	for _, bad := range []string{"maybe", "Yes", "3", ""} {
 		rows, _, err := run(t, f, "", "review", "feedback", "2001", "--rating", bad)
 		oErr := wantExit(t, err, output.ExitGeneral, "invalid_flags")
-		if !strings.Contains(oErr.Hint, "strong_yes") {
-			t.Fatalf("hint should list the ratings: %+v", oErr)
+		if !strings.Contains(oErr.Hint, "strong_no, no, yes, strong_yes") || !strings.Contains(oErr.Hint, "definitely_not") {
+			t.Fatalf("hint should list the four ratings and the alias: %+v", oErr)
 		}
 		if len(rows) != 0 {
 			t.Fatalf("pre-flight errors print no trailer: %v", rows)
@@ -281,7 +281,7 @@ func TestReviewFeedbackRowCarriesServerValues(t *testing.T) {
 	}
 	want := map[string]any{
 		"input": "2001", "application_id": float64(2001), "person_id": float64(1001), "scorecard_id": float64(56),
-		"rating": "definitely_not", "notes": "raw copy", "submitted_at": "2026-10-14T11:00:00-07:00",
+		"rating": "strong_no", "notes": "raw copy", "submitted_at": "2026-10-14T11:00:00-07:00",
 	}
 	if fmt.Sprint(rows[0]) != fmt.Sprint(want) {
 		t.Fatalf("row\n got %v\nwant %v", rows[0], want)
@@ -705,5 +705,33 @@ func TestReviewFeedbackTraceRedaction(t *testing.T) {
 	}
 	if posts != 2 {
 		t.Fatalf("want two POST events (503 then 200), got %d:\n%s", posts, stderr)
+	}
+}
+
+func TestReviewFeedbackStrongNoAndAliasPostIDOne(t *testing.T) {
+	// strong_no is the CLI's name for candidate_rating_id 1; definitely_not
+	// (the bundle's name) is accepted as input. Both POST id 1 and the row
+	// reads strong_no, matching application scorecards' overall_recommendation.
+	for _, rating := range []string{"strong_no", "definitely_not"} {
+		t.Run(rating, func(t *testing.T) {
+			path := isolate(t)
+			f := newFakeGreenhouse(t)
+			loggedIn(t, f, path, "live-session")
+			serveFeedback(f, []http.HandlerFunc{jsonResp(200, preflightJSON("null"))}, []http.HandlerFunc{echoFeedback})
+			rows, _, err := run(t, f, "", "review", "feedback", "2001", "--rating", rating)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body map[string]any
+			if err := json.Unmarshal([]byte(postsIn(f.seen())[0].Body), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body["candidate_rating_id"] != float64(1) {
+				t.Fatalf("body %v", body)
+			}
+			if len(rows) != 2 || rows[0]["rating"] != "strong_no" {
+				t.Fatalf("rows %v", rows)
+			}
+		})
 	}
 }

@@ -88,7 +88,7 @@ greenhouse review feedback 54368141006 --rating yes
 greenhouse review feedback 54368141006 --rating strong_yes --notes "Strong systems background."
 ```
 
-The one command that writes. It leaves the review page's quick rating (`definitely_not`, `no`, `yes`, `strong_yes`) with optional notes on one application, the same as the "Leave feedback" button. It does not advance, reject, or skip. The application must be in a reviewable stage; otherwise the command exits 1 with `not_reviewable`. The row carries `scorecard_id`, `rating`, `notes`, and `submitted_at` as the server stored them. Submitting again updates the same scorecard.
+The one command that writes. It leaves the review page's quick rating (`strong_no`, `no`, `yes`, `strong_yes`; `definitely_not` is accepted as an alias of `strong_no`) with optional notes on one application, the same as the "Leave feedback" button. It does not advance, reject, or skip. The application must be in a reviewable stage; otherwise the command exits 1 with `not_reviewable`. The row carries `scorecard_id`, `rating`, `notes`, and `submitted_at` as the server stored them; `rating` uses the same names as `overall_recommendation` on `application scorecards`. Submitting again updates the same scorecard.
 
 If the POST fails in a way that leaves the result open (a gateway error after retries, a lost connection), the command exits 1 with `write_outcome_unknown`; check `greenhouse application scorecards <app>` before resubmitting.
 

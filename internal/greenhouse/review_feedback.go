@@ -17,17 +17,40 @@ func ReviewAppPath(appID int64) string {
 }
 
 // Ratings lists the quick-feedback rating names in candidate_rating_id
-// order: index+1 is the id.
-var Ratings = []string{"definitely_not", "no", "yes", "strong_yes"}
+// order: index+1 is the id. These are the read-side names, what
+// P/scorecards reports as overall_recommendation, so a caller can compare
+// a review feedback row to an application scorecards row directly.
+var Ratings = []string{"strong_no", "no", "yes", "strong_yes"}
 
-// RatingID maps a rating name to its candidate_rating_id.
+// decisionKeys are Greenhouse's own names for the same ids: scorecard.ratings
+// in the application_review bundle and decision.key on the quick-feedback
+// scorecard (re-read from the bundle 2026-10-15). They differ from Ratings
+// only at id 1.
+var decisionKeys = []string{"definitely_not", "no", "yes", "strong_yes"}
+
+// RatingAliases maps accepted input spellings that are not in Ratings to
+// their candidate_rating_id. definitely_not was the emitted name through
+// 1.x and stays accepted.
+var RatingAliases = map[string]int{"definitely_not": 1}
+
+// RatingID maps a rating name or alias to its candidate_rating_id.
 func RatingID(name string) (int, bool) {
 	for i, r := range Ratings {
 		if r == name {
 			return i + 1, true
 		}
 	}
-	return 0, false
+	id, ok := RatingAliases[name]
+	return id, ok
+}
+
+// DecisionKey is Greenhouse's decision.key for a candidate_rating_id, or ""
+// outside the table. The CLI never emits it; the test fake renders it.
+func DecisionKey(id int) string {
+	if id < 1 || id > len(decisionKeys) {
+		return ""
+	}
+	return decisionKeys[id-1]
 }
 
 // RatingName maps a candidate_rating_id back to its name.
@@ -59,7 +82,8 @@ type ReviewApp struct {
 // {id, decision:{key,label}, body, raw_body, submitted_at, author,
 // candidate_rating_id}). Only the emitted fields are decoded. RawBody is
 // the notes as submitted; Body wraps them in markup. decision.key names the
-// rating too, but the CLI maps candidate_rating_id and ignores it.
+// rating in the bundle vocabulary (DecisionKey), but the CLI maps
+// candidate_rating_id through Ratings and ignores it.
 type FeedbackScorecard struct {
 	ID                *int64 `json:"id"`
 	CandidateRatingID int    `json:"candidate_rating_id"`

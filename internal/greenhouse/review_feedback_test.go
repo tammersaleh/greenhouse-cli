@@ -7,7 +7,7 @@ import (
 )
 
 func TestRatingMapping(t *testing.T) {
-	want := map[string]int{"definitely_not": 1, "no": 2, "yes": 3, "strong_yes": 4}
+	want := map[string]int{"strong_no": 1, "no": 2, "yes": 3, "strong_yes": 4}
 	if len(Ratings) != len(want) {
 		t.Fatalf("Ratings = %v", Ratings)
 	}
@@ -21,7 +21,14 @@ func TestRatingMapping(t *testing.T) {
 			t.Errorf("RatingName(%d) = %q %v, want %q", id, back, ok, name)
 		}
 	}
-	for _, bad := range []string{"", "Yes", "maybe", "1"} {
+	// The bundle's name for id 1 stays accepted as input and never comes back out.
+	if got, ok := RatingID("definitely_not"); !ok || got != 1 {
+		t.Errorf("RatingID(definitely_not) = %d %v, want 1", got, ok)
+	}
+	if name, _ := RatingName(1); name != "strong_no" {
+		t.Errorf("RatingName(1) = %q, want strong_no", name)
+	}
+	for _, bad := range []string{"", "Yes", "maybe", "1", "mixed", "Strong_No"} {
 		if _, ok := RatingID(bad); ok {
 			t.Errorf("RatingID(%q) accepted", bad)
 		}
@@ -30,6 +37,18 @@ func TestRatingMapping(t *testing.T) {
 		if _, ok := RatingName(bad); ok {
 			t.Errorf("RatingName(%d) accepted", bad)
 		}
+	}
+}
+
+func TestDecisionKeyIsBundleName(t *testing.T) {
+	want := map[int]string{1: "definitely_not", 2: "no", 3: "yes", 4: "strong_yes"}
+	for id, key := range want {
+		if got := DecisionKey(id); got != key {
+			t.Errorf("DecisionKey(%d) = %q, want %q", id, got, key)
+		}
+	}
+	if got := DecisionKey(0); got != "" {
+		t.Errorf("DecisionKey(0) = %q", got)
 	}
 }
 

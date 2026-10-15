@@ -96,7 +96,7 @@ func fetchReviewQueue(ctx context.Context, client *api.Client, jobID int64, s gr
 // page) on one application. The CLI's only write.
 type ReviewFeedbackCmd struct {
 	Application string `arg:"" name:"app" help:"Application id."`
-	Rating      string `required:"" help:"definitely_not, no, yes, or strong_yes."`
+	Rating      string `required:"" help:"strong_no, no, yes, or strong_yes (definitely_not is an alias of strong_no)."`
 	Notes       string `help:"Optional notes, sent verbatim."`
 }
 
@@ -108,7 +108,7 @@ type ReviewFeedbackCmd struct {
 func (c *ReviewFeedbackCmd) Run(cli *CLI) error {
 	ratingID, ok := greenhouse.RatingID(c.Rating)
 	if !ok {
-		return InvalidFlags(fmt.Sprintf("unknown --rating %q", c.Rating), "Use --rating "+strings.Join(greenhouse.Ratings, ", ")+".")
+		return InvalidFlags(fmt.Sprintf("unknown --rating %q", c.Rating), "Use --rating "+strings.Join(greenhouse.Ratings, ", ")+" (definitely_not is an alias of strong_no).")
 	}
 	in := c.Application
 	app, err := parseApplicationID(in)
