@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.4.1...v1.5.0) (2026-10-15)
+
+
+### Features
+
+* add candidate duplicates ([670da78](https://github.com/tammersaleh/greenhouse-cli/commit/670da78b6e0f11259f74e6c758f6afb91604ae34))
+* inline forbidden and not_found rows in candidate duplicates --cross-person ([3c866d6](https://github.com/tammersaleh/greenhouse-cli/commit/3c866d6e3c53eda0ef901b63e7fe6e04a7b7a962))
+
 ## [1.4.1](https://github.com/tammersaleh/greenhouse-cli/compare/v1.4.0...v1.4.1) (2026-10-15)
 
 
