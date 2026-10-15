@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.1](https://github.com/tammersaleh/greenhouse-cli/compare/v2.0.0...v2.0.1) (2026-10-15)
+
+
+### Bug Fixes
+
+* move the module path to /v2 so go install resolves 2.x ([026475f](https://github.com/tammersaleh/greenhouse-cli/commit/026475f99f1e3b3c86455ba3035d23f3646233f1))
+
 ## [2.0.0](https://github.com/tammersaleh/greenhouse-cli/compare/v1.6.0...v2.0.0) (2026-10-15)
 
 
