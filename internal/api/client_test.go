@@ -349,6 +349,51 @@ func TestCloudflareChallenge(t *testing.T) {
 	})
 }
 
+func textBody(code int, s string) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte(s))
+	}
+}
+
+func TestRetryLaterBody(t *testing.T) {
+	t.Run("retried then success", func(t *testing.T) {
+		f := newFake(t, textBody(http.StatusOK, "Retry later\n"), textBody(http.StatusOK, "Retry later"), jsonBody(`{"n":2}`))
+		c, _ := newClient(f)
+		var out map[string]int
+		if err := c.GetJSON(context.Background(), "/x", &out); err != nil || out["n"] != 2 {
+			t.Fatalf("got %v %v", out, err)
+		}
+		if len(f.requests) != 3 {
+			t.Fatalf("%d requests", len(f.requests))
+		}
+	})
+	t.Run("exhausted is rate_limited", func(t *testing.T) {
+		f := newFake(t, textBody(http.StatusOK, "Retry later\n"))
+		c, _ := newClient(f)
+		_, err := c.Get(context.Background(), "/x", ModeHTML)
+		var rl *RateLimitError
+		if !errors.As(err, &rl) {
+			t.Fatalf("got %v", err)
+		}
+		if ClassifyError(err).Err != "rate_limited" {
+			t.Fatalf("classified as %s", ClassifyError(err).Err)
+		}
+		if len(f.requests) != 3 {
+			t.Fatalf("%d requests", len(f.requests))
+		}
+	})
+	t.Run("longer text is not retried", func(t *testing.T) {
+		f := newFake(t, textBody(http.StatusOK, "Retry later, the page moved"))
+		c, _ := newClient(f)
+		resp, err := c.Get(context.Background(), "/x", ModeHTML)
+		if err != nil || resp == nil || len(f.requests) != 1 {
+			t.Fatalf("got %v %v after %d requests", resp, err, len(f.requests))
+		}
+	})
+}
+
 func TestJSONEndpointAnsweringHTMLIsParseError(t *testing.T) {
 	f := newFake(t, htmlBody(http.StatusOK, `<!DOCTYPE html><html><body>Welcome</body></html>`))
 	c, _ := newClient(f)

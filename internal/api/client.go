@@ -33,6 +33,7 @@ const (
 	maxBody            = 32 << 20
 	signInPath         = "/users/sign_in"
 	challengeMarker    = "Just a moment..."
+	throttleBody       = "Retry later"
 	csrfPath           = "/dashboard"
 	maxDetail          = 200
 )
@@ -285,6 +286,9 @@ func (c *Client) request(ctx context.Context, method, path string, mode Mode, po
 		case isChallenge(resp):
 			lastErr = &retryable{status: resp.Status, retryAfter: retryAfterFrom(resp.Header), challenge: true}
 			continue
+		case isThrottled(resp):
+			lastErr = &retryable{status: resp.Status, retryAfter: retryAfterFrom(resp.Header), throttled: true}
+			continue
 		case resp.Status == http.StatusUnauthorized:
 			return nil, &AuthError{Detail: fmt.Sprintf("HTTP %d from %s", resp.Status, endpoint)}
 		case resp.Status/100 == 3 && isSignInLocation(resp.Header.Get("Location")):
@@ -307,7 +311,7 @@ func (c *Client) request(ctx context.Context, method, path string, mode Mode, po
 	}
 
 	var rs *retryable
-	if errors.As(lastErr, &rs) && !rs.challenge && rs.status != http.StatusTooManyRequests {
+	if errors.As(lastErr, &rs) && !rs.challenge && !rs.throttled && rs.status != http.StatusTooManyRequests {
 		return nil, &HTTPError{Status: rs.status, Endpoint: endpoint}
 	}
 	return nil, &RateLimitError{Endpoint: endpoint, Attempts: c.maxAttempts, Err: lastErr}
@@ -388,6 +392,17 @@ func isChallenge(resp *Response) bool {
 	return strings.Contains(string(head), challengeMarker)
 }
 
+// isThrottled identifies the origin's own throttle answer: a 2xx whose whole
+// body is "Retry later" (seen live 2026-10-15 on a candidate list page; the
+// next fetch succeeded). Only the exact body matches, so any other short
+// page stays the caller's parse problem.
+func isThrottled(resp *Response) bool {
+	if resp.Status/100 != 2 || len(resp.Body) > 64 {
+		return false
+	}
+	return strings.TrimSpace(string(resp.Body)) == throttleBody
+}
+
 func endpointOf(path string) string {
 	if i := strings.IndexByte(path, '?'); i >= 0 {
 		return path[:i]
@@ -399,11 +414,15 @@ type retryable struct {
 	status     int
 	retryAfter time.Duration
 	challenge  bool
+	throttled  bool
 }
 
 func (e *retryable) Error() string {
-	if e.challenge {
+	switch {
+	case e.challenge:
 		return fmt.Sprintf("HTTP %d Cloudflare challenge", e.status)
+	case e.throttled:
+		return fmt.Sprintf("HTTP %d %q body", e.status, throttleBody)
 	}
 	return fmt.Sprintf("HTTP %d", e.status)
 }
