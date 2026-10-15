@@ -52,3 +52,19 @@ func streamPages(ctx context.Context, cli *CLI, p *output.Printer, first int, al
 		}
 	}
 }
+
+// collectPages walks every page from the first and returns the rows. It
+// never prints; the caller owns the trailer.
+func collectPages(ctx context.Context, fetch pageFunc) ([]any, error) {
+	var rows []any
+	for n := 1; ; n++ {
+		pg, err := fetch(ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, pg.rows...)
+		if !pg.hasMore {
+			return rows, nil
+		}
+	}
+}

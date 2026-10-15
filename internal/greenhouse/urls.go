@@ -30,3 +30,9 @@ func (p PageURL) Job(jobID int64) string {
 func (p PageURL) Application(personID, appID int64) string {
 	return p.base + "/people/" + strconv.FormatInt(personID, 10) + "?application_id=" + strconv.FormatInt(appID, 10)
 }
+
+// Person links to the candidate profile without an application,
+// /people/<person>; Greenhouse opens the person's latest application.
+func (p PageURL) Person(personID int64) string {
+	return p.base + "/people/" + strconv.FormatInt(personID, 10)
+}

@@ -56,3 +56,16 @@ func ReviewQueuePath(reviewPath string) (string, error) {
 	}
 	return p, nil
 }
+
+// AlertsPath is the profile page's alert strip for one application: dwell
+// time and Greenhouse's duplicate-person flags. Under /people, not under
+// /applications/review/app_review (that form 404s; 2026-10-15).
+func AlertsPath(personID, appID int64) string {
+	return fmt.Sprintf("/people/%d/applications/%d/redesign/alerts", personID, appID)
+}
+
+// MergeModalPath is the merge dialog's data for one application: the two
+// person ids Greenhouse suggests merging.
+func MergeModalPath(personID, appID int64) string {
+	return fmt.Sprintf("/people/%d/applications/%d/redesign/merge_modal", personID, appID)
+}

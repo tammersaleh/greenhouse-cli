@@ -11,7 +11,8 @@ import (
 
 // CandidateCmd groups candidate commands.
 type CandidateCmd struct {
-	List CandidateListCmd `cmd:"" help:"Candidates on a job, one server page (30 rows) per call."`
+	List       CandidateListCmd       `cmd:"" help:"Candidates on a job, one server page (30 rows) per call."`
+	Duplicates CandidateDuplicatesCmd `cmd:"" help:"People with more than one application across jobs."`
 }
 
 // CandidateListCmd lists the candidate table of one job.
