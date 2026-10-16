@@ -23,6 +23,9 @@ func TestAuthLoginStdinStatusLogout(t *testing.T) {
 	if row["logged_in"] != true || row["user_id"] != float64(testUserID) || row["auth_method"] != "stdin" || row["source"] != "file" || row["path"] != path || row["saved_at"] == "" {
 		t.Fatalf("login row %v", row)
 	}
+	if row["user_name"] != testUserName || row["email"] != testUserEmail {
+		t.Fatalf("login row identity %v", row)
+	}
 	if meta(t, rows)["has_more"] != false {
 		t.Fatal("trailer")
 	}
@@ -42,6 +45,9 @@ func TestAuthLoginStdinStatusLogout(t *testing.T) {
 	}
 	if saved.Host != f.srv.URL || saved.UserID != testUserID || saved.AuthMethod != "stdin" || len(saved.Cookies) != 1 || saved.Cookies[auth.SessionCookie] != "live-session" {
 		t.Fatalf("saved %+v", saved)
+	}
+	if strings.Contains(string(raw), testUserName) || strings.Contains(string(raw), testUserEmail) {
+		t.Fatalf("name and email must not be persisted: %s", raw)
 	}
 
 	// logged_in must be the first key.
@@ -69,6 +75,9 @@ func TestAuthLoginStdinStatusLogout(t *testing.T) {
 	}
 	if row["user_id"] != float64(testUserID) || row["auth_method"] != "stdin" || row["source"] != "file" || row["path"] != path || row["saved_at"] == "" {
 		t.Fatalf("status %v", row)
+	}
+	if row["user_name"] != testUserName || row["email"] != testUserEmail {
+		t.Fatalf("status identity %v", row)
 	}
 	if f.count("/dashboard") != before+1 {
 		t.Fatal("status must validate over the network")
@@ -174,6 +183,25 @@ func TestStoredHostMustMatchAPIURL(t *testing.T) {
 	}
 	if _, _, err := run(t, f, "", "auth", "status"); err != nil {
 		t.Fatalf("normalized host must match: %v", err)
+	}
+}
+
+// TestAuthStatusWithoutIdentityKeys: only Greenhouse.userId is required;
+// a dashboard without the ZendeskConfig keys reports null name and email.
+func TestAuthStatusWithoutIdentityKeys(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	f.noIdentity = true
+	loggedIn(t, f, path, "live-session")
+	rows, _, err := run(t, f, "", "auth", "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := rows[0]
+	name, hasName := row["user_name"]
+	email, hasEmail := row["email"]
+	if row["user_id"] != float64(testUserID) || !hasName || name != nil || !hasEmail || email != nil {
+		t.Fatalf("status %v", row)
 	}
 }
 

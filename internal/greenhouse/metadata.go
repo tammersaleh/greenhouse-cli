@@ -20,8 +20,14 @@ type ParseError struct {
 
 func (e *ParseError) Error() string { return "parse error: " + e.What }
 
-// userIDKey is the js-metadata key every page carries.
-const userIDKey = "Greenhouse.userId"
+// userIDKey is the js-metadata key every page carries. userNameKey and
+// userEmailKey are the Zendesk widget's copy of the signed-in user's name
+// and email, seen on /dashboard 2026-10-16; neither is required.
+const (
+	userIDKey    = "Greenhouse.userId"
+	userNameKey  = "ZendeskConfig.userName"
+	userEmailKey = "ZendeskConfig.userEmail"
+)
 
 // JSMetadata returns the data-value of the page's
 // <script class="js-metadata" data-key=key data-value=...> element. The
@@ -71,6 +77,39 @@ func UserID(body []byte) (int64, error) {
 		return 0, &ParseError{What: fmt.Sprintf("%s is not numeric", userIDKey)}
 	}
 	return id, nil
+}
+
+// Identity is who a page says is signed in. UserID is required; UserName
+// and Email are nil when the page lacks their keys.
+type Identity struct {
+	UserID   int64
+	UserName *string
+	Email    *string
+}
+
+// SessionIdentity reads the signed-in user from a page. A missing or
+// non-numeric Greenhouse.userId is a ParseError; the name and email keys
+// are optional.
+func SessionIdentity(body []byte) (*Identity, error) {
+	id, err := UserID(body)
+	if err != nil {
+		return nil, err
+	}
+	return &Identity{UserID: id, UserName: optionalMetadata(body, userNameKey), Email: optionalMetadata(body, userEmailKey)}, nil
+}
+
+// optionalMetadata returns the trimmed value of key, or nil when the key is
+// absent or blank.
+func optionalMetadata(body []byte, key string) *string {
+	v, err := JSMetadata(body, key)
+	if err != nil {
+		return nil
+	}
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil
+	}
+	return &v
 }
 
 func hasClass(attr, class string) bool {

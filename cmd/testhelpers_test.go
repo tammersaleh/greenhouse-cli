@@ -21,8 +21,14 @@ import (
 	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
-// testUserID is the synthetic Greenhouse.userId the fake dashboard serves.
-const testUserID int64 = 4321709006
+// testUserID is the synthetic Greenhouse.userId the fake dashboard serves;
+// testUserName and testUserEmail are its ZendeskConfig.userName and
+// ZendeskConfig.userEmail.
+const (
+	testUserID    int64 = 4321709006
+	testUserName        = "Alice Adams"
+	testUserEmail       = "alice@example.com"
+)
 
 // seenRequest is what the fake server saw.
 type seenRequest struct {
@@ -49,6 +55,8 @@ type fakeGreenhouse struct {
 	handlers map[string]http.HandlerFunc
 	requests []seenRequest
 	sessions map[string]int64
+	// noIdentity drops the ZendeskConfig name and email from the dashboard.
+	noIdentity bool
 }
 
 func newFakeGreenhouse(t *testing.T) *fakeGreenhouse {
@@ -124,11 +132,17 @@ func (f *fakeGreenhouse) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	identity := ""
+	if !f.noIdentity {
+		identity = fmt.Sprintf(`<script class="js-metadata" data-key="ZendeskConfig.userName" data-value="%s"></script>
+<script class="js-metadata" data-key="ZendeskConfig.userEmail" data-value="%s"></script>
+`, testUserName, testUserEmail)
+	}
 	fmt.Fprintf(w, `<!DOCTYPE html><html><head><title>Dashboard</title>
 <meta name="csrf-param" content="authenticity_token" />
 <meta name="csrf-token" content="%s" />
 <script class="js-metadata" data-key="Greenhouse.userId" data-value="%d"></script>
-</head><body><div id="app"></div></body></html>`, testCSRFToken, uid)
+%s</head><body><div id="app"></div></body></html>`, testCSRFToken, uid, identity)
 }
 
 func (f *fakeGreenhouse) count(path string) int {

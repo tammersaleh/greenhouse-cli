@@ -17,7 +17,8 @@ rejecting, skipping, notes, tags, or following.
 ## Auth
 
 `greenhouse auth status` validates the stored session over the network and
-prints `{user_id, auth_method, saved_at, path, source}`. Exit 2 with
+prints `{user_id, user_name, email, auth_method, saved_at, path, source}`
+(`user_name` and `email` may be null). Exit 2 with
 `error: not_authed` means the session is dead. Tammer must then sign in to
 Greenhouse in Chrome and run `greenhouse auth login --chrome` himself (macOS
 keychain prompt; he has to be present) or `pbpaste | greenhouse auth login

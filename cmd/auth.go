@@ -45,12 +45,13 @@ func (c *AuthLoginCmd) Run(cli *CLI) error {
 	defer cancel()
 
 	creds := &auth.Credentials{Host: cli.APIURL, Cookies: map[string]string{}}
+	var id *greenhouse.Identity
 	var err error
 	switch {
 	case c.Chrome:
-		err = c.loginChrome(ctx, cli, creds)
+		id, err = c.loginChrome(ctx, cli, creds)
 	case c.Stdin:
-		err = c.loginStdin(ctx, cli, creds)
+		id, err = c.loginStdin(ctx, cli, creds)
 	}
 	if err != nil {
 		return err
@@ -63,7 +64,7 @@ func (c *AuthLoginCmd) Run(cli *CLI) error {
 	if err := auth.Save(path, creds); err != nil {
 		return err
 	}
-	row := statusRow(creds, auth.SourceFile, path)
+	row := statusRow(creds, id, auth.SourceFile, path)
 	row["logged_in"] = true
 	p := cli.NewPrinter()
 	if err := p.PrintItem(row, "logged_in"); err != nil {
@@ -72,57 +73,57 @@ func (c *AuthLoginCmd) Run(cli *CLI) error {
 	return p.PrintMeta(output.Meta{})
 }
 
-func (c *AuthLoginCmd) loginStdin(ctx context.Context, cli *CLI, creds *auth.Credentials) error {
+func (c *AuthLoginCmd) loginStdin(ctx context.Context, cli *CLI, creds *auth.Credentials) (*greenhouse.Identity, error) {
 	raw, err := io.ReadAll(bufio.NewReader(cli.Stdin()))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	sid := auth.SessionFromHeader(string(raw))
 	if sid == "" {
-		return &output.Error{
+		return nil, &output.Error{
 			Err:    "missing_session_cookie",
 			Detail: "the pasted Cookie header holds no " + auth.SessionCookie,
 			Hint:   "Copy the Cookie header from any app6.greenhouse.io request in DevTools; only " + auth.SessionCookie + " is kept.",
 			Code:   output.ExitAuth,
 		}
 	}
-	uid, err := cli.validate(ctx, sid)
+	id, err := cli.validate(ctx, sid)
 	if err != nil {
-		return cli.ClassifyError(err)
+		return nil, cli.ClassifyError(err)
 	}
 	creds.Cookies[auth.SessionCookie] = sid
-	creds.UserID = uid
+	creds.UserID = id.UserID
 	creds.AuthMethod = "stdin"
-	return nil
+	return id, nil
 }
 
 // loginChrome validates every candidate profile over the network; the
 // first that authenticates wins. A non-auth failure stops the scan.
-func (c *AuthLoginCmd) loginChrome(ctx context.Context, cli *CLI, creds *auth.Credentials) error {
+func (c *AuthLoginCmd) loginChrome(ctx context.Context, cli *CLI, creds *auth.Credentials) (*greenhouse.Identity, error) {
 	sessions, err := auth.ChromeSessions(auth.ChromeOptions{UserDataDir: cli.chromeDir, Profile: c.Profile, Host: hostOf(cli.APIURL)})
 	if err != nil {
 		hint := "Sign in to Greenhouse in Chrome, then rerun."
 		if errors.Is(err, auth.ErrChromeRead) {
 			hint = "The Chrome Safe Storage password did not decrypt the cookie. Allow the keychain prompt, or set " + auth.EnvChromePassword + " to the value of 'security find-generic-password -s \"Chrome Safe Storage\" -w'."
 		}
-		return &output.Error{Err: "chrome_auth_failed", Detail: err.Error(), Hint: hint, Code: output.ExitAuth}
+		return nil, &output.Error{Err: "chrome_auth_failed", Detail: err.Error(), Hint: hint, Code: output.ExitAuth}
 	}
 	var tried []string
 	for _, s := range sessions {
 		tried = append(tried, s.Profile)
-		uid, err := cli.validate(ctx, s.SessionID)
+		id, err := cli.validate(ctx, s.SessionID)
 		if err != nil {
 			if oErr := cli.ClassifyError(err); oErr.Code != output.ExitAuth {
-				return oErr
+				return nil, oErr
 			}
 			continue
 		}
 		creds.Cookies[auth.SessionCookie] = s.SessionID
-		creds.UserID = uid
+		creds.UserID = id.UserID
 		creds.AuthMethod = "chrome:" + s.Profile
-		return nil
+		return id, nil
 	}
-	return &output.Error{
+	return nil, &output.Error{
 		Err:    "not_authed",
 		Detail: fmt.Sprintf("Greenhouse rejected the session in every Chrome profile tried (%s)", strings.Join(tried, ", ")),
 		Hint:   "Sign in to Greenhouse in Chrome again, then rerun 'greenhouse auth login --chrome'.",
@@ -162,33 +163,37 @@ func (c *AuthStatusCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	uid, err := cli.validate(ctx, creds.SessionID())
+	id, err := cli.validate(ctx, creds.SessionID())
 	if err != nil {
 		return cli.ClassifyError(err)
 	}
-	creds.UserID = uid
+	creds.UserID = id.UserID
 	p := cli.NewPrinter()
-	if err := p.PrintItem(statusRow(creds, source, path)); err != nil {
+	if err := p.PrintItem(statusRow(creds, id, source, path)); err != nil {
 		return err
 	}
 	return p.PrintMeta(output.Meta{})
 }
 
-// validate fetches the dashboard with sid and returns the user id it
-// reports.
-func (c *CLI) validate(ctx context.Context, sid string) (int64, error) {
+// validate fetches the dashboard with sid and returns who it says is
+// signed in.
+func (c *CLI) validate(ctx context.Context, sid string) (*greenhouse.Identity, error) {
 	body, err := c.newClient(sid).GetHTML(ctx, validationPath)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return greenhouse.UserID(body)
+	return greenhouse.SessionIdentity(body)
 }
 
-func statusRow(c *auth.Credentials, source auth.Source, path string) map[string]any {
+// statusRow is the auth status row. user_name and email come from the
+// network check only and are never stored.
+func statusRow(c *auth.Credentials, id *greenhouse.Identity, source auth.Source, path string) map[string]any {
 	row := map[string]any{
 		"source":      string(source),
 		"auth_method": c.AuthMethod,
 		"user_id":     c.UserID,
+		"user_name":   id.UserName,
+		"email":       id.Email,
 	}
 	if source == auth.SourceFile {
 		row["path"] = path

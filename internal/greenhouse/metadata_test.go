@@ -70,3 +70,24 @@ func TestUserID(t *testing.T) {
 		t.Fatalf("non-numeric: %v", err)
 	}
 }
+
+func TestSessionIdentity(t *testing.T) {
+	page := `<script class="js-metadata" data-key="Greenhouse.userId" data-value="4321709006"></script>
+<script class="js-metadata" data-key="ZendeskConfig.userName" data-value="Alice &amp; Adams"></script>
+<script class="js-metadata" data-key="ZendeskConfig.userEmail" data-value=" alice@example.com "></script>`
+	id, err := SessionIdentity([]byte(page))
+	if err != nil || id.UserID != 4321709006 || id.UserName == nil || *id.UserName != "Alice & Adams" || id.Email == nil || *id.Email != "alice@example.com" {
+		t.Fatalf("got %+v %v", id, err)
+	}
+	// The name and email keys are optional, and a blank value is nil.
+	id, err = SessionIdentity([]byte(`<script class="js-metadata" data-key="Greenhouse.userId" data-value="7"></script>
+<script class="js-metadata" data-key="ZendeskConfig.userEmail" data-value=""></script>`))
+	if err != nil || id.UserID != 7 || id.UserName != nil || id.Email != nil {
+		t.Fatalf("optional keys: %+v %v", id, err)
+	}
+	// The user id is still required.
+	var pe *ParseError
+	if _, err := SessionIdentity([]byte(`<script class="js-metadata" data-key="ZendeskConfig.userName" data-value="Alice Adams"></script>`)); !errors.As(err, &pe) {
+		t.Fatalf("missing id: %v", err)
+	}
+}
