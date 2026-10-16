@@ -217,6 +217,12 @@ type Scorecard struct {
 	ScorecardQuestions    []any  `json:"scorecard_questions"`
 }
 
+// VideoProvider is the object video_conferencing_provider carries since
+// 2026-10-16 ({"key":"zoom"}); it was a bare string during discovery.
+type VideoProvider struct {
+	Key string `json:"key"`
+}
+
 // StageInterview is one entry of GET /application_stages/<stage>/interviews/redesign.
 type StageInterview struct {
 	ID                        *int64  `json:"id"`
@@ -224,7 +230,7 @@ type StageInterview struct {
 	EndsAt                    *string `json:"ends_at"`
 	HiringPlanInterviewStepID *int64  `json:"hiring_plan_interview_step_id"`
 	Location                  *string `json:"location"`
-	VideoConferencingProvider *string `json:"video_conferencing_provider"`
+	VideoConferencingProvider *VideoProvider `json:"video_conferencing_provider"`
 	Name                      string  `json:"name"`
 	Priority                  int     `json:"priority"`
 	TakeHomeTest              bool    `json:"take_home_test"`
@@ -238,6 +244,15 @@ type StageInterview struct {
 			ID int64 `json:"id"`
 		} `json:"scorecard"`
 	} `json:"interviewers"`
+}
+
+// key returns the provider name, or nil for a null provider.
+func (v *VideoProvider) key() *string {
+	if v == nil {
+		return nil
+	}
+	k := v.Key
+	return &k
 }
 
 // ActivityFeedResponse is GET .../redesign/activity_feed. HasMore is the
@@ -506,7 +521,7 @@ func NewInterviewRows(input string, appID int64, stage ApplicationStage, ivs []S
 		row := InterviewRow{
 			Input: input, ApplicationID: appID, Stage: stage.Name, StageID: stage.ID, InterviewStageID: stage.HPISID,
 			Interview: iv.Name, InterviewID: iv.ID, InterviewStepID: iv.HiringPlanInterviewStepID, Status: iv.Status,
-			ScheduledAt: iv.StartsAt, EndsAt: iv.EndsAt, Location: iv.Location, VideoProvider: iv.VideoConferencingProvider,
+			ScheduledAt: iv.StartsAt, EndsAt: iv.EndsAt, Location: iv.Location, VideoProvider: iv.VideoConferencingProvider.key(),
 			Interviewers: make([]InterviewerRow, 0, len(iv.Interviewers)),
 			TakeHomeTest: iv.TakeHomeTest, ScorecardOnly: iv.ScorecardOnly, Priority: iv.Priority,
 		}

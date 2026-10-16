@@ -262,7 +262,7 @@ func TestNewApplicationStageRows(t *testing.T) {
 
 const testPhoneScreenInterviews = `[
   {"id":6001,"starts_at":"2026-09-18T10:00:00.000-07:00","ends_at":"2026-09-18T10:30:00.000-07:00","hiring_plan_id":4563558006,"hiring_plan_interview_step_id":8001,
-   "location":"Zoom","video_conferencing_provider":"zoom","video_conferencing_join_url":"https://zoom.example.com/j/1","name":"Phone Screen","priority":1,
+   "location":"Zoom","video_conferencing_provider":{"key":"zoom"},"video_conferencing_join_url":"https://zoom.example.com/j/1","name":"Phone Screen","priority":1,
    "schedule_path":"/s","view_interview_kit_path":"/k","take_home_test":false,"status":"COMPLETE","scorecard_only":false,
    "interviewers":[
      {"id":1,"display_name":"Carol Chen","user_id":9001,"interview_id":6001,"needs_scorecard":false,"scorecard_view_path":"/v",
