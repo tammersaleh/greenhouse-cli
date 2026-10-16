@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.1.0](https://github.com/tammersaleh/greenhouse-cli/compare/v2.0.2...v2.1.0) (2026-10-16)
+
+
+### Features
+
+* application scorecards rows carry interviewer_id and is_mine ([b05d03a](https://github.com/tammersaleh/greenhouse-cli/commit/b05d03aa2369005f001c73bb9616d9dec90b9d44))
+* auth status reports user_name and email ([3525dd9](https://github.com/tammersaleh/greenhouse-cli/commit/3525dd94abca63c64b2ab8c254c0d04d9f0b13b5))
+
+
+### Bug Fixes
+
+* parse video_conferencing_provider as an object ([d054549](https://github.com/tammersaleh/greenhouse-cli/commit/d0545498b12229a9d4efcbf8759de4b1293231b6))
+
 ## [2.0.2](https://github.com/tammersaleh/greenhouse-cli/compare/v2.0.1...v2.0.2) (2026-10-15)
 
 
