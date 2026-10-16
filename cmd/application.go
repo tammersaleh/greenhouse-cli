@@ -61,15 +61,32 @@ type ApplicationScorecardsCmd struct {
 	Applications []string `arg:"" name:"app" help:"Application id."`
 }
 
-// Run reads redesign/scorecards.
+// Run reads redesign/scorecards, then joins each scorecard to its
+// interviewer's user id through the stage interviews (the scorecards
+// payload names interviewers but carries no id). The join is skipped when
+// there are no scorecards. When it fails, the rows are still emitted with
+// interviewer_id and is_mine null and the failure is reported for the
+// input under its own code.
 func (c *ApplicationScorecardsCmd) Run(cli *CLI) error {
+	sessionUserID, err := cli.sessionUserID()
+	if err != nil {
+		return err
+	}
 	return runApplicationInfo(cli, c.Applications, func(ctx context.Context, client *api.Client, in string, app, person int64) (infoResult, error) {
 		var resp greenhouse.ScorecardsResponse
 		if err := client.GetJSON(ctx, greenhouse.RedesignPath(person, app, "scorecards"), &resp); err != nil {
 			return infoResult{}, err
 		}
-		rows, err := greenhouse.NewScorecardRows(in, app, &resp)
-		return infoResult{rows: rowsOf(rows)}, err
+		if resp.Scorecards == nil || len(*resp.Scorecards) == 0 {
+			rows, err := greenhouse.NewScorecardRows(in, app, &resp, nil, sessionUserID)
+			return infoResult{rows: rowsOf(rows)}, err
+		}
+		stages, joinErr := fetchStageInterviews(ctx, client, app, person)
+		rows, err := greenhouse.NewScorecardRows(in, app, &resp, greenhouse.ScorecardOwners(stages), sessionUserID)
+		if err != nil {
+			return infoResult{}, err
+		}
+		return infoResult{rows: rowsOf(rows)}, joinErr
 	})
 }
 
@@ -100,27 +117,43 @@ type ApplicationInterviewsCmd struct {
 // has times, interviewers, and scorecard state.
 func (c *ApplicationInterviewsCmd) Run(cli *CLI) error {
 	return runApplicationInfo(cli, c.Applications, func(ctx context.Context, client *api.Client, in string, app, person int64) (infoResult, error) {
-		var resp greenhouse.ApplicationStagesResponse
-		if err := client.GetJSON(ctx, greenhouse.RedesignPath(person, app, "stages"), &resp); err != nil {
+		stages, err := fetchStageInterviews(ctx, client, app, person)
+		if err != nil {
 			return infoResult{}, err
 		}
-		if resp.ApplicationStages == nil {
-			return infoResult{}, &greenhouse.ParseError{What: "stages lacks applicationStages"}
-		}
 		var rows []any
-		for _, stage := range *resp.ApplicationStages {
-			path, err := greenhouse.ServerPath(stage.StageInterviewsPath)
-			if err != nil {
-				return infoResult{}, &greenhouse.ParseError{What: fmt.Sprintf("stage %d stage_interviews_path %v", stage.ID, err)}
-			}
-			var ivs []greenhouse.StageInterview
-			if err := client.GetJSON(ctx, path, &ivs); err != nil {
-				return infoResult{}, err
-			}
-			rows = append(rows, rowsOf(greenhouse.NewInterviewRows(in, app, stage, ivs))...)
+		for _, st := range stages {
+			rows = append(rows, rowsOf(greenhouse.NewInterviewRows(in, app, st.Stage, st.Interviews))...)
 		}
 		return infoResult{rows: rows}, nil
 	})
+}
+
+// fetchStageInterviews reads redesign/stages, then each stage's
+// stage_interviews_path, in stage order: 1 + <stages> requests. A stages
+// payload without applicationStages or a stage without a usable path is a
+// ParseError.
+func fetchStageInterviews(ctx context.Context, client *api.Client, app, person int64) ([]greenhouse.StageInterviews, error) {
+	var resp greenhouse.ApplicationStagesResponse
+	if err := client.GetJSON(ctx, greenhouse.RedesignPath(person, app, "stages"), &resp); err != nil {
+		return nil, err
+	}
+	if resp.ApplicationStages == nil {
+		return nil, &greenhouse.ParseError{What: "stages lacks applicationStages"}
+	}
+	out := make([]greenhouse.StageInterviews, 0, len(*resp.ApplicationStages))
+	for _, stage := range *resp.ApplicationStages {
+		path, err := greenhouse.ServerPath(stage.StageInterviewsPath)
+		if err != nil {
+			return nil, &greenhouse.ParseError{What: fmt.Sprintf("stage %d stage_interviews_path %v", stage.ID, err)}
+		}
+		var ivs []greenhouse.StageInterview
+		if err := client.GetJSON(ctx, path, &ivs); err != nil {
+			return nil, err
+		}
+		out = append(out, greenhouse.StageInterviews{Stage: stage, Interviews: ivs})
+	}
+	return out, nil
 }
 
 // ApplicationActivityCmd prints one row per activity feed entry.

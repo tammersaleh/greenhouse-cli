@@ -64,7 +64,7 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 | Candidate and application detail | `greenhouse application get <app>...` | `input`, `application_id`, `person_id`, `job_id`, `job_name`, `job_location`, `applied_at`, `applied_at_iso`, `name`, `first_name`, `last_name`, `preferred_name`, `pronouns`, `emails`, `phones`, `addresses`, `location`, `company`, `title`, `employment`, `education`, `websites`, `source`, `is_referral`, `is_internal`, `is_agency`, `is_private`, `tags`, `followed`, `current_stage`, `current_stage_id`, `has_resume`, `custom_fields`, `questions` (`[{question, answer, answer_text, private}]`, the job post application answers such as relocation and work authorization; `[]` when not sent), `url` |
 | Stage history | `greenhouse application stages <app>...` | `input`, `application_id`, `stage_id`, `interview_stage_id`, `stage`, `order`, `is_current`, `app_reviewable`, `entered_at`, `exited_at`, `days_in_stage`, `task_count`, `tasks` (`[{type, status, name, action_time}]`) |
 | Interviews, scheduled or not | `greenhouse application interviews <app>...` | `input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview`, `interview_id`, `interview_step_id`, `status`, `scheduled_at`, `ends_at`, `location`, `video_provider`, `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]`), `scorecard_submitted`, `take_home_test`, `scorecard_only`, `priority` |
-| Submitted scorecards | `greenhouse application scorecards <app>...` | `input`, `application_id`, `scorecard_id`, `interview`, `interviewer`, `submitted_at`, `overall_recommendation`, `edited`, `body`, `body_text`, `attributes`, `questions` |
+| Submitted scorecards | `greenhouse application scorecards <app>...` | `input`, `application_id`, `scorecard_id`, `interview`, `interviewer`, `interviewer_id`, `is_mine`, `submitted_at`, `overall_recommendation`, `edited`, `body`, `body_text`, `attributes`, `questions` |
 | Leave a review rating (writes) | `greenhouse review feedback <app> --rating strong_no\|no\|yes\|strong_yes [--notes TEXT]` | `input`, `application_id`, `person_id`, `scorecard_id`, `rating`, `notes`, `submitted_at` |
 | Attached files, optionally downloaded | `greenhouse application documents <app>... [--type resume\|cover_letter\|other] [--out DIR]` | `input`, `application_id`, `document_id`, `type`, `extension`, `display_name`, `file_name`, `visibility`, `virus_status`, `stage_name`, `from_profile`, plus `path` and `bytes` with `--out` |
 | Activity feed | `greenhouse application activity <app>...` | `input`, `application_id`, `activity_id`, `kind` (`activity`, `email`, `interview`, `note`), `author`, `created_at`, `subject`, `visibility`, `email_from`, `email_to`, `email_cc`, `body`, `body_text` |
@@ -114,6 +114,15 @@ What happened with this candidate: `greenhouse application activity <app>`
 (read `body_text`, filter on `kind`) plus `greenhouse application scorecards
 <app>` for `overall_recommendation` and `body_text`. `application stages`
 gives the dates in and out of each stage.
+
+Which scorecard is Tammer's: filter `application scorecards` rows on
+`is_mine: true`. Never match on `interviewer` (a display name). `is_mine`
+is null when the row's `interviewer_id` is unknown (a scorecard
+transferred from another application) or when the session has no stored
+user id (`GREENHOUSE_COOKIE`); then fall back to `interviewer_id` against
+`auth status` `user_id`, and only then to the name. Exit 1 with a
+`parse_error` row for the input means the rows are complete but the
+`interviewer_id`/`is_mine` join failed, so both are null.
 
 Who applied to several roles, or exists twice in Greenhouse: `greenhouse
 candidate duplicates` (all open jobs, active applications, about 20 seconds)

@@ -225,17 +225,17 @@ type VideoProvider struct {
 
 // StageInterview is one entry of GET /application_stages/<stage>/interviews/redesign.
 type StageInterview struct {
-	ID                        *int64  `json:"id"`
-	StartsAt                  *string `json:"starts_at"`
-	EndsAt                    *string `json:"ends_at"`
-	HiringPlanInterviewStepID *int64  `json:"hiring_plan_interview_step_id"`
-	Location                  *string `json:"location"`
+	ID                        *int64         `json:"id"`
+	StartsAt                  *string        `json:"starts_at"`
+	EndsAt                    *string        `json:"ends_at"`
+	HiringPlanInterviewStepID *int64         `json:"hiring_plan_interview_step_id"`
+	Location                  *string        `json:"location"`
 	VideoConferencingProvider *VideoProvider `json:"video_conferencing_provider"`
-	Name                      string  `json:"name"`
-	Priority                  int     `json:"priority"`
-	TakeHomeTest              bool    `json:"take_home_test"`
-	Status                    string  `json:"status"`
-	ScorecardOnly             bool    `json:"scorecard_only"`
+	Name                      string         `json:"name"`
+	Priority                  int            `json:"priority"`
+	TakeHomeTest              bool           `json:"take_home_test"`
+	Status                    string         `json:"status"`
+	ScorecardOnly             bool           `json:"scorecard_only"`
 	Interviewers              []struct {
 		DisplayName    string `json:"display_name"`
 		UserID         int64  `json:"user_id"`
@@ -246,9 +246,10 @@ type StageInterview struct {
 	} `json:"interviewers"`
 }
 
-// key returns the provider name, or nil for a null provider.
+// key returns the provider name, or nil for a null provider or one
+// without a key.
 func (v *VideoProvider) key() *string {
-	if v == nil {
+	if v == nil || v.Key == "" {
 		return nil
 	}
 	k := v.Key
@@ -410,6 +411,8 @@ type ScorecardRow struct {
 	ScorecardID           int64  `json:"scorecard_id"`
 	Interview             string `json:"interview"`
 	Interviewer           string `json:"interviewer"`
+	InterviewerID         *int64 `json:"interviewer_id"`
+	IsMine                *bool  `json:"is_mine"`
 	SubmittedAt           string `json:"submitted_at"`
 	OverallRecommendation string `json:"overall_recommendation"`
 	Edited                bool   `json:"edited"`
@@ -420,21 +423,61 @@ type ScorecardRow struct {
 }
 
 // NewScorecardRows maps scorecards[] to rows. A payload without the key is
-// a ParseError; [] is zero rows.
-func NewScorecardRows(input string, appID int64, resp *ScorecardsResponse) ([]ScorecardRow, error) {
+// a ParseError; [] is zero rows. owners maps scorecard id to the user who
+// submitted it (ScorecardOwners); a scorecard not in it has a null
+// interviewer_id. sessionUserID is the signed-in user, 0 when unknown.
+// is_mine is true or false only when both sides are known, else null.
+func NewScorecardRows(input string, appID int64, resp *ScorecardsResponse, owners map[int64]int64, sessionUserID int64) ([]ScorecardRow, error) {
 	if resp.Scorecards == nil {
 		return nil, &ParseError{What: "scorecards lacks scorecards"}
 	}
 	rows := make([]ScorecardRow, 0, len(*resp.Scorecards))
 	for _, s := range *resp.Scorecards {
-		rows = append(rows, ScorecardRow{
+		row := ScorecardRow{
 			Input: input, ApplicationID: appID, ScorecardID: s.ID, Interview: s.InterviewName,
 			Interviewer: s.InterviewerName, SubmittedAt: s.UpdatedAt, OverallRecommendation: s.OverallRecommendation,
 			Edited: s.Edited, Body: s.Notes, BodyText: BodyText(s.Notes),
 			Attributes: stripList(s.CandidateAttributes), Questions: stripList(s.ScorecardQuestions),
-		})
+		}
+		if uid, ok := owners[s.ID]; ok {
+			row.InterviewerID = &uid
+			if sessionUserID != 0 {
+				mine := uid == sessionUserID
+				row.IsMine = &mine
+			}
+		}
+		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// StageInterviews is one application stage with its interviews, the
+// result of GET stages then GET stage_interviews_path per stage.
+type StageInterviews struct {
+	Stage      ApplicationStage
+	Interviews []StageInterview
+}
+
+// ScorecardOwners maps scorecard id to the submitting interviewer's user_id
+// across every stage, from interviewers[].scorecard.id. The scorecards
+// endpoint names interviewers but carries no id, so this is the only join
+// from a scorecard to a user. Nil for no stages.
+func ScorecardOwners(stages []StageInterviews) map[int64]int64 {
+	if len(stages) == 0 {
+		return nil
+	}
+	owners := map[int64]int64{}
+	for _, st := range stages {
+		for _, iv := range st.Interviews {
+			for _, p := range iv.Interviewers {
+				// A zero user_id is a missing one, never a match.
+				if p.Scorecard != nil && p.UserID != 0 {
+					owners[p.Scorecard.ID] = p.UserID
+				}
+			}
+		}
+	}
+	return owners
 }
 
 // TaskRow is one entry of ApplicationStageRow.Tasks.

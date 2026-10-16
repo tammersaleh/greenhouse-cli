@@ -188,6 +188,17 @@ func (c *CLI) NewClient() (*api.Client, error) {
 	return c.newClient(creds.SessionID()), nil
 }
 
+// sessionUserID is the stored user id of the session, saved at login. It
+// is 0 when the session comes from GREENHOUSE_COOKIE, which carries no
+// identity; callers treat 0 as unknown.
+func (c *CLI) sessionUserID() (int64, error) {
+	_, creds, _, err := c.resolveCredentials()
+	if err != nil {
+		return 0, err
+	}
+	return creds.UserID, nil
+}
+
 // ClassifyError maps an error to the documented exit code.
 func (c *CLI) ClassifyError(err error) *output.Error {
 	var oErr *output.Error

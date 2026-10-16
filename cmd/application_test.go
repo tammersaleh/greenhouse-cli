@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tammersaleh/greenhouse-cli/v2/internal/auth"
 	"github.com/tammersaleh/greenhouse-cli/v2/internal/output"
 )
 
@@ -336,6 +337,7 @@ func TestApplicationScorecards(t *testing.T) {
 	row := rows[0]
 	for k, v := range map[string]any{
 		"input": "2001", "application_id": float64(2001), "scorecard_id": float64(5001), "interview": "Phone Screen", "interviewer": "Carol Chen",
+		"interviewer_id": float64(9001), "is_mine": false,
 		"submitted_at": "2026-09-16T12:00:00.000-07:00", "overall_recommendation": "yes", "edited": false,
 		"body": "<p>Strong &amp; clear</p><p>Hire</p>", "body_text": "Strong & clear\nHire", "attributes": []any{}, "questions": []any{},
 	} {
@@ -347,13 +349,171 @@ func TestApplicationScorecards(t *testing.T) {
 		t.Error("ISO strings must not gain an _iso sibling")
 	}
 	assertNoLeak(t, rows)
+	// The join reads stages once and every stage's interviews once.
+	if f.count("/people/1001/applications/2001/redesign/stages") != 1 || f.count("/application_stages/3001/interviews/redesign") != 1 ||
+		f.count("/application_stages/3002/interviews/redesign") != 1 || f.count("/application_stages/3003/interviews/redesign") != 1 {
+		t.Fatalf("join requests: %v", f.seen())
+	}
 
-	// Zero scorecards is zero rows and a clean trailer.
+	// Zero scorecards is zero rows, a clean trailer, and no join requests.
+	before := len(f.seen())
 	fx.scorecards = `{"scorecards":[],"awaiting_feedback":[],"candidate_attributes":{"all":[],"by_interviewer":[],"by_stage":[]}}`
 	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", fx)
 	rows, _, err = run(t, f, "", "application", "scorecards", "2001")
 	if err != nil || len(rows) != 1 || meta(t, rows)["error_count"] != nil {
 		t.Fatalf("empty: %v %v", rows, err)
+	}
+	for _, r := range f.seen()[before:] {
+		if strings.HasSuffix(r.Path, "/stages") || strings.HasPrefix(r.Path, "/application_stages/") {
+			t.Fatalf("zero scorecards must not fetch stages or interviews: %s", r.Path)
+		}
+	}
+}
+
+// appOwnedScorecardsJSON has three scorecards: Carol Chen's (an interviewer
+// on the Phone Screen), the session user's, and a transferred one no
+// interviewer on this application holds.
+const appOwnedScorecardsJSON = `{"scorecards":[
+  {"id":5001,"notes":"","interview_name":"Phone Screen","interviewer_name":"Carol Chen","overall_recommendation":"yes","updated_at":"2026-09-16T12:00:00.000-07:00","edited":false,"transferred":false},
+  {"id":5002,"notes":"","interview_name":"Phone Screen","interviewer_name":"Alice Adams","overall_recommendation":"no","updated_at":"2026-09-16T13:00:00.000-07:00","edited":false,"transferred":false},
+  {"id":5003,"notes":"","interview_name":"Onsite","interviewer_name":"Bob Brown","overall_recommendation":"mixed","updated_at":"2026-09-01T13:00:00.000-07:00","edited":false,"transferred":true}
+ ],"awaiting_feedback":[],"candidate_attributes":{"all":[],"by_interviewer":[],"by_stage":[]}}`
+
+// appOwnedPhoneScreenInterviewsJSON gives the session user (testUserID) and
+// Carol Chen a scorecard each on the Phone Screen.
+var appOwnedPhoneScreenInterviewsJSON = fmt.Sprintf(`[
+  {"id":6001,"starts_at":null,"ends_at":null,"hiring_plan_interview_step_id":8001,"location":null,"video_conferencing_provider":null,"name":"Phone Screen","priority":1,
+   "take_home_test":false,"status":"COMPLETE","scorecard_only":false,
+   "interviewers":[{"id":1,"display_name":"Carol Chen","user_id":9001,"needs_scorecard":false,"scorecard":{"id":5001}},
+                   {"id":2,"display_name":"Alice Adams","user_id":%d,"needs_scorecard":false,"scorecard":{"id":5002}},
+                   {"id":3,"display_name":"Bob Brown","user_id":9002,"needs_scorecard":true,"scorecard":null}]}
+]`, testUserID)
+
+func ownedFixtures() appFixtures {
+	fx := defaultAppFixtures()
+	fx.scorecards = appOwnedScorecardsJSON
+	fx.interviews = map[string]string{"3001": appReviewInterviewsJSON, "3002": appOwnedPhoneScreenInterviewsJSON, "3003": "[]"}
+	return fx
+}
+
+// ownership returns scorecard id -> (interviewer_id, is_mine) from the rows.
+func ownership(t *testing.T, rows []map[string]any) map[float64][2]any {
+	t.Helper()
+	got := map[float64][2]any{}
+	for _, r := range rows {
+		id, ok := r["scorecard_id"].(float64)
+		if !ok {
+			continue
+		}
+		for _, k := range []string{"interviewer_id", "is_mine"} {
+			if _, present := r[k]; !present {
+				t.Fatalf("row lacks %s: %v", k, r)
+			}
+		}
+		got[id] = [2]any{r["interviewer_id"], r["is_mine"]}
+	}
+	return got
+}
+
+func TestApplicationScorecardsOwnership(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", ownedFixtures())
+	rows, _, err := run(t, f, "", "application", "scorecards", "2001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[float64][2]any{5001: {float64(9001), false}, 5002: {float64(testUserID), true}, 5003: {nil, nil}}
+	if got := ownership(t, rows); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	if meta(t, rows)["error_count"] != nil {
+		t.Fatalf("meta: %v", meta(t, rows))
+	}
+}
+
+// TestApplicationScorecardsEnvCookieUnknownUser: GREENHOUSE_COOKIE carries
+// no identity, so is_mine is null even when interviewer_id is known.
+func TestApplicationScorecardsEnvCookieUnknownUser(t *testing.T) {
+	isolate(t)
+	f := newFakeGreenhouse(t)
+	t.Setenv(auth.EnvCookie, "_session_id=live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", ownedFixtures())
+	rows, _, err := run(t, f, "", "application", "scorecards", "2001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[float64][2]any{5001: {float64(9001), nil}, 5002: {float64(testUserID), nil}, 5003: {nil, nil}}
+	if got := ownership(t, rows); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+// TestApplicationScorecardsStageForbidden: a 403 on one stage's interviews
+// still prints every scorecard row, with the join nulled, and then ends the
+// run as forbidden does on every application command.
+func TestApplicationScorecardsStageForbidden(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", ownedFixtures())
+	f.handle("/application_stages/3003/interviews/redesign", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	rows, _, err := run(t, f, "", "application", "scorecards", "2001", "2001")
+	wantExit(t, err, output.ExitGeneral, "forbidden")
+	want := map[float64][2]any{5001: {nil, nil}, 5002: {nil, nil}, 5003: {nil, nil}}
+	if got := ownership(t, rows); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	if len(rows) != 4 {
+		t.Fatalf("three rows and a trailer: %v", rows)
+	}
+	if m := meta(t, rows); m["error"] != "forbidden" || m["error_count"] != float64(1) {
+		t.Fatalf("meta: %v", m)
+	}
+	if f.count("/applications/2001") != 1 {
+		t.Fatal("forbidden ends the run")
+	}
+}
+
+// TestApplicationScorecardsStageParseErrorInline: a stage interviews payload
+// that does not parse keeps the scorecard rows (join nulled), adds an
+// inline parse_error for the input, and the next input still runs.
+func TestApplicationScorecardsStageParseErrorInline(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveApplication(f, 2001, 1001, "/people/1001?application_id=2001", ownedFixtures())
+	f.handle("/application_stages/3002/interviews/redesign", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<html>not json</html>")
+	})
+	// The second application has its own stage ids so its handlers do not
+	// replace the broken one above.
+	fx2 := ownedFixtures()
+	fx2.stages = strings.NewReplacer("3001", "3011", "3002", "3012", "3003", "3013").Replace(appStagesJSON)
+	fx2.interviews = map[string]string{"3011": appReviewInterviewsJSON, "3012": appOwnedPhoneScreenInterviewsJSON, "3013": "[]"}
+	serveApplication(f, 2002, 1002, "/people/1002?application_id=2002", fx2)
+	rows, _, err := run(t, f, "", "application", "scorecards", "2001", "2002")
+	wantExit(t, err, output.ExitGeneral, "")
+	if len(rows) != 8 {
+		t.Fatalf("3 rows + error + 3 rows + trailer: %v", rows)
+	}
+	for _, r := range rows[:3] {
+		if r["input"] != "2001" || r["interviewer_id"] != nil || r["is_mine"] != nil {
+			t.Fatalf("first input's rows must be nulled: %v", r)
+		}
+	}
+	if rows[3]["error"] != "parse_error" || rows[3]["input"] != "2001" {
+		t.Fatalf("inline error: %v", rows[3])
+	}
+	if rows[5]["input"] != "2002" || rows[5]["is_mine"] != true {
+		t.Fatalf("second input joined: %v", rows[5])
+	}
+	if m := meta(t, rows); m["error_count"] != float64(1) || m["error"] != nil {
+		t.Fatalf("meta: %v", m)
 	}
 }
 

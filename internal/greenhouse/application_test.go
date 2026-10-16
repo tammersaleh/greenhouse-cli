@@ -213,27 +213,85 @@ const testScorecards = `{"scorecards":[
  ],"awaiting_feedback":[],"candidate_attributes":{"all":[],"by_interviewer":[],"by_stage":[]}}`
 
 func TestNewScorecardRows(t *testing.T) {
-	rows, err := NewScorecardRows("2001", 2001, decode[ScorecardsResponse](t, testScorecards))
+	rows, err := NewScorecardRows("2001", 2001, decode[ScorecardsResponse](t, testScorecards), map[int64]int64{5001: 9001}, 9001)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("rows: %d", len(rows))
 	}
 	got := jsonOf(t, rows[0])
-	want := `{"input":"2001","application_id":2001,"scorecard_id":5001,"interview":"Phone Screen","interviewer":"Carol Chen","submitted_at":"2026-09-16T12:00:00.000-07:00","overall_recommendation":"yes","edited":true,` +
+	want := `{"input":"2001","application_id":2001,"scorecard_id":5001,"interview":"Phone Screen","interviewer":"Carol Chen","interviewer_id":9001,"is_mine":true,"submitted_at":"2026-09-16T12:00:00.000-07:00","overall_recommendation":"yes","edited":true,` +
 		`"body":"<p>Strong &amp; clear</p><p>Hire</p>","body_text":"Strong & clear\nHire",` +
 		`"attributes":[{"name":"Communication","rating":"yes"}],"questions":[{"answer":"Because","question":"Why?"}]}`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
-	empty, err := NewScorecardRows("2001", 2001, decode[ScorecardsResponse](t, `{"scorecards":[],"awaiting_feedback":[]}`))
+	empty, err := NewScorecardRows("2001", 2001, decode[ScorecardsResponse](t, `{"scorecards":[],"awaiting_feedback":[]}`), nil, 9001)
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty: %v %v", empty, err)
 	}
-	nullLists, err := NewScorecardRows("2001", 2001, decode[ScorecardsResponse](t, `{"scorecards":[{"id":1,"notes":"","candidate_attributes":null,"scorecard_questions":null}]}`))
+	nullLists, err := NewScorecardRows("2001", 2001, decode[ScorecardsResponse](t, `{"scorecards":[{"id":1,"notes":"","candidate_attributes":null,"scorecard_questions":null}]}`), nil, 9001)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s := jsonOf(t, nullLists[0]); !contains(s, `"attributes":[]`) || !contains(s, `"questions":[]`) || !contains(s, `"body_text":""`) {
 		t.Fatalf("null lists must be arrays: %s", s)
+	}
+}
+
+// TestScorecardOwnership covers the interviewer_id / is_mine tri-state:
+// known interviewer and known session user decide it, anything unknown is
+// null.
+func TestScorecardOwnership(t *testing.T) {
+	resp := decode[ScorecardsResponse](t, `{"scorecards":[{"id":5001},{"id":5002},{"id":5003}]}`)
+	owners := map[int64]int64{5001: 9001, 5002: 9002}
+	cases := []struct {
+		name        string
+		sessionUser int64
+		want        []string
+	}{
+		{"session user known", 9001, []string{`"interviewer_id":9001,"is_mine":true`, `"interviewer_id":9002,"is_mine":false`, `"interviewer_id":null,"is_mine":null`}},
+		{"session user unknown", 0, []string{`"interviewer_id":9001,"is_mine":null`, `"interviewer_id":9002,"is_mine":null`, `"interviewer_id":null,"is_mine":null`}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := NewScorecardRows("2001", 2001, resp, owners, tc.sessionUser)
+			if err != nil || len(rows) != 3 {
+				t.Fatalf("rows: %v %v", rows, err)
+			}
+			for i, want := range tc.want {
+				if got := jsonOf(t, rows[i]); !contains(got, want) {
+					t.Errorf("row %d: want %s in %s", i, want, got)
+				}
+			}
+		})
+	}
+	// No owners at all (the join was skipped or failed) is null everywhere.
+	rows, err := NewScorecardRows("2001", 2001, resp, nil, 9001)
+	if err != nil || !contains(jsonOf(t, rows[0]), `"interviewer_id":null,"is_mine":null`) {
+		t.Fatalf("nil owners: %v %v", rows, err)
+	}
+}
+
+func TestScorecardOwners(t *testing.T) {
+	stages := decode[ApplicationStagesResponse](t, testStages).ApplicationStages
+	var ivs []StageInterview
+	if err := json.Unmarshal([]byte(testPhoneScreenInterviews), &ivs); err != nil {
+		t.Fatal(err)
+	}
+	owners := ScorecardOwners([]StageInterviews{{Stage: (*stages)[0]}, {Stage: (*stages)[1], Interviews: ivs}})
+	// Carol Chen (9001) submitted 5001; Bob Brown has no scorecard yet.
+	if len(owners) != 1 || owners[5001] != 9001 {
+		t.Fatalf("owners: %v", owners)
+	}
+	if ScorecardOwners(nil) != nil {
+		t.Fatal("no stages is a nil map")
+	}
+	// An interviewer without a user_id never owns a scorecard.
+	var noUser []StageInterview
+	if err := json.Unmarshal([]byte(`[{"name":"X","interviewers":[{"display_name":"Alice Adams","user_id":null,"scorecard":{"id":5009}}]}]`), &noUser); err != nil {
+		t.Fatal(err)
+	}
+	if owners := ScorecardOwners([]StageInterviews{{Interviews: noUser}}); len(owners) != 0 {
+		t.Fatalf("zero user_id must not own: %v", owners)
 	}
 }
 
@@ -290,6 +348,14 @@ func TestNewInterviewRows(t *testing.T) {
 		`"scorecard_submitted":true,"take_home_test":false,"scorecard_only":false,"priority":1}`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	// A provider object without a key is a null video_provider.
+	var keyless []StageInterview
+	if err := json.Unmarshal([]byte(`[{"name":"X","video_conferencing_provider":{"key":null},"interviewers":[]}]`), &keyless); err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonOf(t, NewInterviewRows("2001", 2001, stage, keyless)[0]); !contains(got, `"video_provider":null`) {
+		t.Fatalf("keyless provider: %s", got)
 	}
 	unscheduled := jsonOf(t, rows[1])
 	for _, want := range []string{`"interview_id":null`, `"scheduled_at":null`, `"ends_at":null`, `"location":null`, `"video_provider":null`, `"interviewers":[]`, `"scorecard_submitted":false`, `"status":"TO_BE_SCHEDULED"`} {
@@ -383,7 +449,7 @@ func TestRowBuildersRequireListKeys(t *testing.T) {
 	if _, err := NewApplicationStageRows("2001", 2001, decode[ApplicationStagesResponse](t, `{"applicationStages":[]}`)); err != nil {
 		t.Fatalf("empty stages is not an error: %v", err)
 	}
-	if _, err := NewScorecardRows("2001", 2001, decode[ScorecardsResponse](t, `{"awaiting_feedback":[]}`)); !errors.As(err, &pe) {
+	if _, err := NewScorecardRows("2001", 2001, decode[ScorecardsResponse](t, `{"awaiting_feedback":[]}`), nil, 0); !errors.As(err, &pe) {
 		t.Fatalf("scorecards without the key: %v", err)
 	}
 	if _, err := NewActivityRows("2001", 2001, decode[ActivityFeedResponse](t, `{"has_more":false}`)); !errors.As(err, &pe) {

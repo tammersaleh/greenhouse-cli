@@ -96,7 +96,7 @@ If the POST fails in a way that leaves the result open (a gateway error after re
 
 ```bash
 greenhouse application get 54368141006            # candidate and application detail, one row
-greenhouse application scorecards 54368141006     # one row per submitted scorecard
+greenhouse application scorecards 54368141006     # one row per submitted scorecard; is_mine marks yours
 greenhouse application stages 54368141006         # one row per pipeline stage
 greenhouse application interviews 54368141006     # one row per interview, in stage order
 greenhouse application activity 54368141006       # notes, emails, stage moves
