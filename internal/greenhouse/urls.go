@@ -36,3 +36,9 @@ func (p PageURL) Application(personID, appID int64) string {
 func (p PageURL) Person(personID int64) string {
 	return p.base + "/people/" + strconv.FormatInt(personID, 10)
 }
+
+// JobPosts links to the job's Job Setup > Job Posts page,
+// /plans/<job>/jobapp, the page job posts reads.
+func (p PageURL) JobPosts(jobID int64) string {
+	return p.base + "/plans/" + strconv.FormatInt(jobID, 10) + "/jobapp"
+}

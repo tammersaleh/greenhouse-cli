@@ -69,3 +69,10 @@ func AlertsPath(personID, appID int64) string {
 func MergeModalPath(personID, appID int64) string {
 	return fmt.Sprintf("/people/%d/applications/%d/redesign/merge_modal", personID, appID)
 }
+
+// TrackingLinkModalPath is the "Get a Tracking Link" modal fragment for one
+// job post: the form that tracking-link sources reads and the modal_path
+// the Job Posts page puts on external posts.
+func TrackingLinkModalPath(postID int64) string {
+	return fmt.Sprintf("/sourcing/tracking_links/new?greenhouse_job_application_id=%d", postID)
+}

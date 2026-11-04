@@ -14,6 +14,7 @@ type JobCmd struct {
 	List     JobListCmd     `cmd:"" help:"List jobs visible to the session."`
 	Pipeline JobPipelineCmd `cmd:"" help:"Per-stage active counts for jobs."`
 	Tasks    JobTasksCmd    `cmd:"" help:"Open task counts (reviews, decisions, interviews, forms) for jobs."`
+	Posts    JobPostsCmd    `cmd:"" help:"Job posts (internal and external) with their job post ids."`
 }
 
 // JobListCmd lists jobs by status.
@@ -110,6 +111,27 @@ func (c *JobTasksCmd) Run(cli *CLI) error {
 			return nil, err
 		}
 		return []any{greenhouse.NewTasksRow(input, jobID, &resp)}, nil
+	})
+}
+
+// JobPostsCmd prints the Job Posts page of each job: one row per post.
+type JobPostsCmd struct {
+	Jobs []string `arg:"" name:"job" help:"Job (hiring plan) id."`
+}
+
+// Run reads /plans/<job>/jobapp and emits one row per tr.job-application.
+func (c *JobPostsCmd) Run(cli *CLI) error {
+	pages := cli.PageURL()
+	return runJobInfo(cli, c.Jobs, func(ctx context.Context, client *api.Client, input string, jobID int64) ([]any, error) {
+		body, err := client.GetHTML(ctx, greenhouse.JobPostsPath(jobID))
+		if err != nil {
+			return nil, err
+		}
+		posts, err := greenhouse.ParseJobPosts(body)
+		if err != nil {
+			return nil, err
+		}
+		return rowsOf(greenhouse.NewJobPostRows(input, jobID, posts, pages)), nil
 	})
 }
 
