@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -370,5 +371,77 @@ func textStatus(code int, s string) func(http.ResponseWriter) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(code)
 		_, _ = w.Write([]byte(s))
+	}
+}
+
+func TestPostFormHeadersBodyAndRetry(t *testing.T) {
+	f := newFake(t,
+		htmlBody(200, dashboardWithToken),
+		status(http.StatusServiceUnavailable),
+		jsonBody(`{"status":"success","url":"https://grnh.se/abc"}`),
+	)
+	c, slept := newClient(f)
+	form := url.Values{}
+	form.Set("greenhouse_job_application_id", "4712768006")
+	form.Set("user_id", "")
+	form.Set("source_id", "4000008006")
+	var out struct {
+		Status string `json:"status"`
+		URL    string `json:"url"`
+	}
+	if err := c.PostForm(context.Background(), "/sourcing/tracking_links", form, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Status != "success" || out.URL != "https://grnh.se/abc" {
+		t.Fatalf("decoded %+v", out)
+	}
+	if len(f.requests) != 3 || f.requests[1].Method != http.MethodPost || f.requests[2].Method != http.MethodPost {
+		t.Fatalf("want dashboard GET then two POSTs (503, 200): %+v", f.requests)
+	}
+	if len(*slept) != 1 {
+		t.Fatalf("one backoff between the POSTs, got %v", *slept)
+	}
+	for _, post := range f.requests[1:] {
+		for k, want := range map[string]string{
+			"Content-Type":     "application/x-www-form-urlencoded",
+			"Accept":           "application/json, text/javascript, */*; q=0.01",
+			"X-Requested-With": "XMLHttpRequest",
+			"X-CSRF-Token":     "synthetic-csrf-token",
+			"Cookie":           "_session_id=synthetic-session",
+		} {
+			if got := post.Header.Get(k); got != want {
+				t.Errorf("%s = %q, want %q", k, got, want)
+			}
+		}
+		sent, err := url.ParseQuery(string(post.Body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sent) != 3 || sent.Get("greenhouse_job_application_id") != "4712768006" || sent.Get("source_id") != "4000008006" {
+			t.Fatalf("body %q", post.Body)
+		}
+		if v, ok := sent["user_id"]; !ok || len(v) != 1 || v[0] != "" {
+			t.Fatalf("user_id must be sent empty, not omitted: %q", post.Body)
+		}
+	}
+}
+
+func TestPostFormNonJSONAndCSRFFailure(t *testing.T) {
+	f := newFake(t, htmlBody(200, dashboardWithToken), htmlBody(200, "<html>ok</html>"))
+	c, _ := newClient(f)
+	var out map[string]any
+	err := c.PostForm(context.Background(), "/x", url.Values{"a": {"b"}}, &out)
+	var pe *ParseError
+	var ns *NotSentError
+	if !errors.As(err, &pe) || errors.As(err, &ns) {
+		t.Fatalf("a 2xx non-JSON body is a ParseError after sending: %v", err)
+	}
+
+	f = newFake(t, redirect("/users/sign_in"))
+	c, _ = newClient(f)
+	err = c.PostForm(context.Background(), "/x", url.Values{"a": {"b"}}, &out)
+	var ae *AuthError
+	if !errors.As(err, &ae) || !errors.As(err, &ns) || len(f.requests) != 1 {
+		t.Fatalf("got %v after %d requests, want AuthError in NotSentError with no POST", err, len(f.requests))
 	}
 }

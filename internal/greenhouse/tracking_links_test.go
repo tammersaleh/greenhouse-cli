@@ -77,3 +77,40 @@ func TestTrackingLinkSourceRows(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestTrackingLinkForm(t *testing.T) {
+	nobody := TrackingLinkForm(4712768006, 4000008006, nil)
+	if nobody.Encode() != "greenhouse_job_application_id=4712768006&source_id=4000008006&user_id=" {
+		t.Fatalf("nobody: %q", nobody.Encode())
+	}
+	if v, ok := nobody["user_id"]; !ok || len(v) != 1 || v[0] != "" {
+		t.Fatalf("user_id must be present and empty: %v", nobody)
+	}
+	me := TrackingLinkForm(4712768006, 4000008006, ptr(4321709006))
+	if me.Get("user_id") != "4321709006" || len(me) != 3 {
+		t.Fatalf("credited: %v", me)
+	}
+}
+
+func TestTrackingLinkToken(t *testing.T) {
+	ok := map[string]string{
+		"https://grnh.se/9ioi4o5z6us": "9ioi4o5z6us",
+		"https://GRNH.SE/abc":         "abc",
+	}
+	for raw, want := range ok {
+		got, err := TrackingLinkToken(raw)
+		if err != nil || got != want {
+			t.Errorf("%s: got %q %v, want %q", raw, got, err, want)
+		}
+	}
+	bad := []string{
+		"", "9ioi4o5z6us", "http://grnh.se/abc", "https://evil.example.com/abc", "https://grnh.se.example.com/abc",
+		"https://grnh.se/", "https://grnh.se", "https://grnh.se/abc/def", "https://grnh.se/abc/", "https://grnh.se/abc?x=1",
+		"https://grnh.se/abc?", "https://grnh.se/abc#frag", "https://user@grnh.se/abc", "https://grnh.se:8443/abc", "://nope",
+	}
+	for _, raw := range bad {
+		if got, err := TrackingLinkToken(raw); err == nil {
+			t.Errorf("%q accepted as %q", raw, got)
+		}
+	}
+}

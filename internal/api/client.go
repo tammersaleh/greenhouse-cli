@@ -197,11 +197,25 @@ func (c *Client) PostJSON(ctx context.Context, path string, body any, out any, b
 	if err != nil {
 		return &NotSentError{Err: fmt.Errorf("encoding request body: %w", err)}
 	}
+	return c.post(ctx, path, "application/json", payload, out, beforeRetry)
+}
+
+// PostForm sends form as application/x-www-form-urlencoded to path with
+// the same headers, token, and retry policy as PostJSON, and decodes a 2xx
+// into out. There is no beforeRetry hook: it is for endpoints that are
+// idempotent on their own, where the replay is the check. The body never
+// reaches the tracer.
+func (c *Client) PostForm(ctx context.Context, path string, form url.Values, out any) error {
+	return c.post(ctx, path, "application/x-www-form-urlencoded", []byte(form.Encode()), out, nil)
+}
+
+// post is the shared POST: CSRF token, request loop, status and decode.
+func (c *Client) post(ctx context.Context, path, contentType string, payload []byte, out any, beforeRetry func(context.Context) (bool, error)) error {
 	token, err := c.csrf(ctx)
 	if err != nil {
 		return &NotSentError{Err: err}
 	}
-	resp, err := c.request(ctx, http.MethodPost, path, ModeJSON, &postBody{payload: payload, csrfToken: token}, beforeRetry)
+	resp, err := c.request(ctx, http.MethodPost, path, ModeJSON, &postBody{contentType: contentType, payload: payload, csrfToken: token}, beforeRetry)
 	if err != nil {
 		return err
 	}
@@ -241,8 +255,9 @@ func (c *Client) csrf(ctx context.Context) (string, error) {
 // postBody is what a POST sends beyond the GET headers. Kept out of the
 // trace event by construction: request only logs method, path, and status.
 type postBody struct {
-	payload   []byte
-	csrfToken string
+	contentType string
+	payload     []byte
+	csrfToken   string
 }
 
 // request is the retry loop shared by Get and PostJSON.
@@ -339,7 +354,7 @@ func (c *Client) do(ctx context.Context, method, path string, mode Mode, post *p
 	}
 	req.Header.Set("User-Agent", c.userAgent)
 	if post != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", post.contentType)
 		req.Header.Set("X-CSRF-Token", post.csrfToken)
 	}
 	if mode == ModeJSON {

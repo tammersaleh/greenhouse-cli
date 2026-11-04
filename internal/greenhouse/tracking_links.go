@@ -3,6 +3,7 @@ package greenhouse
 import (
 	"bytes"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -104,4 +105,74 @@ func NewTrackingLinkSourceRows(input string, postID int64, sources []TrackingLin
 		rows = append(rows, TrackingLinkSourceRow{Input: input, JobPostID: postID, SourceID: s.ID, Name: s.Name, Group: s.Group})
 	}
 	return rows
+}
+
+// TrackingLinkCreatePath is POST /sourcing/tracking_links, the modal's
+// form action. Form-encoded; idempotent per (post, user_id, source_id),
+// verified live 2026-11-04 with three identical posts.
+const TrackingLinkCreatePath = "/sourcing/tracking_links"
+
+// trackingLinkHost is the short-link host the server answers with.
+const trackingLinkHost = "grnh.se"
+
+// TrackingLinkForm is the create form: the post, the credited user (sent
+// empty for nobody, never 0, because the empty form is the one verified
+// idempotent), and the source.
+func TrackingLinkForm(postID, sourceID int64, creditedUserID *int64) url.Values {
+	form := url.Values{}
+	form.Set(trackingLinkPostName, strconv.FormatInt(postID, 10))
+	user := ""
+	if creditedUserID != nil {
+		user = strconv.FormatInt(*creditedUserID, 10)
+	}
+	form.Set("user_id", user)
+	form.Set("source_id", strconv.FormatInt(sourceID, 10))
+	return form
+}
+
+// TrackingLinkResponse is the create response:
+// {"status":"success","url":"https://grnh.se/<token>"} on 200 and
+// {"status":"error"} on 404.
+type TrackingLinkResponse struct {
+	Status string `json:"status"`
+	URL    string `json:"url"`
+}
+
+// TrackingLinkToken validates a short link and returns its token. The link
+// must be https on grnh.se with exactly one non-empty path segment and no
+// userinfo, query, or fragment; anything else is an error and the caller
+// treats the write outcome as unknown.
+func TrackingLinkToken(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("tracking link url %q does not parse", raw)
+	}
+	switch {
+	case u.Scheme != "https":
+		return "", fmt.Errorf("tracking link url %q is not https", raw)
+	case !strings.EqualFold(u.Host, trackingLinkHost):
+		return "", fmt.Errorf("tracking link url %q is not on %s", raw, trackingLinkHost)
+	case u.User != nil:
+		return "", fmt.Errorf("tracking link url %q carries userinfo", raw)
+	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "":
+		return "", fmt.Errorf("tracking link url %q carries a query or fragment", raw)
+	}
+	token, ok := strings.CutPrefix(u.Path, "/")
+	if !ok || token == "" || strings.Contains(token, "/") {
+		return "", fmt.Errorf("tracking link url %q is not https://%s/<token>", raw, trackingLinkHost)
+	}
+	return token, nil
+}
+
+// TrackingLinkRow is the one row tracking-link create prints. URL is the
+// server's short link verbatim after validation: the one url a row may
+// copy from a response (SPEC.md "Privacy").
+type TrackingLinkRow struct {
+	Input          string `json:"input"`
+	JobPostID      int64  `json:"job_post_id"`
+	SourceID       int64  `json:"source_id"`
+	Source         string `json:"source"`
+	CreditedUserID *int64 `json:"credited_user_id"`
+	Token          string `json:"token"`
+	URL            string `json:"url"`
 }

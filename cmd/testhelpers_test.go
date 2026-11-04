@@ -39,10 +39,12 @@ type seenRequest struct {
 	Accept    string
 	XHR       string
 	UserAgent string
-	// POST fields; empty on a GET.
+	// POST fields; empty on a GET. Form is the decoded body of a
+	// form-encoded POST, nil otherwise.
 	ContentType string
 	CSRFToken   string
 	Body        string
+	Form        url.Values
 }
 
 // fakeGreenhouse is an httptest server dispatching on path. sessions maps
@@ -81,13 +83,17 @@ func newFake(t *testing.T, tls bool) *fakeGreenhouse {
 	f.srv = start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(body))
+		var form url.Values
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+			form, _ = url.ParseQuery(string(body))
+		}
 		f.mu.Lock()
 		f.requests = append(f.requests, seenRequest{
 			Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(),
 			Cookie: r.Header.Get("Cookie"), Accept: r.Header.Get("Accept"),
 			XHR: r.Header.Get("X-Requested-With"), UserAgent: r.Header.Get("User-Agent"),
 			ContentType: r.Header.Get("Content-Type"), CSRFToken: r.Header.Get("X-CSRF-Token"),
-			Body: string(body),
+			Body: string(body), Form: form,
 		})
 		h, ok := f.handlers[r.URL.Path]
 		f.mu.Unlock()
