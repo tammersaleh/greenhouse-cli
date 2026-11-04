@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.1](https://github.com/tammersaleh/greenhouse-cli/compare/v2.2.0...v2.2.1) (2026-11-04)
+
+
+### Bug Fixes
+
+* unknown job post is job_post_not_found, the modal answers 500 ([49e128b](https://github.com/tammersaleh/greenhouse-cli/commit/49e128b1de71bbdc2f70c8f5f623098a5e4cb6f6))
+
 ## [2.2.0](https://github.com/tammersaleh/greenhouse-cli/compare/v2.1.0...v2.2.0) (2026-11-04)
 
 
