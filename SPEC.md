@@ -4,7 +4,7 @@ A non-interactive CLI for Greenhouse Recruiting, built in Go. Read-only except f
 
 ## Design Principles
 
-- Read-only except for the write commands listed here, each a recorded decision. Today that list is `review feedback`. Advance, reject, skip, and notes endpoints exist in the web app; adding one is a decision recorded here first, never a flag added in passing.
+- Read-only except for the write commands listed here, each a recorded decision. Today that list is `review feedback` and `tracking-link create`. Advance, reject, skip, and notes endpoints exist in the web app; adding one is a decision recorded here first, never a flag added in passing.
 - Agent-first. JSONL output, no interactive prompts, deterministic.
 - Thin wrapper. One server page per call by default; `--all` walks pages. The caller controls data volume.
 - Resource-verb pattern: `greenhouse <resource> <verb> [flags]`, consistent with `gh`, `kubectl`, `slack`, `lattice`.
@@ -119,6 +119,8 @@ Rows never carry resume or attachment URLs (`downloadUrl`, `previewUrl`, `data_u
 
 The one URL a row may carry is `url`: a browser link to the Greenhouse page for the row, built by the CLI from `--api-url` and numeric ids, never copied from a server response. `greenhouse.PageURL` is the single place that builds it. Application rows link to `<api-url>/people/<person>?application_id=<app>`, the form Greenhouse itself uses in candidate-table links and in the `/applications/<app>` redirect (the server then 302s once more to `/people/<person>/applications/<app>/redesign`, the profile page; verified 2026-10-14). Job rows link to `<api-url>/sdash/<job>`, the job dashboard and the `href` that `/alljobs/list` returns. `StripPaths` keys off `_url`/`Url` suffixes and does not touch a key named `url`; keep it that way.
 
+The one exception to "never copied from a server response" is `tracking-link create`, whose `url` is the `https://grnh.se/<token>` short link the server returns: that link is the command's deliverable, carries no personnel data, and is emitted only after the CLI has validated its host and shape.
+
 ## Commands
 
 ### `version`
@@ -154,6 +156,16 @@ Source: `GET /sdash/<job>/stages_for_pipeline`. One row per stage, in order:
 Source: `GET /sdash/<job>/pipeline_tasks`. One row per job, flattened:
 
 `input`, `job_id`, `application_review_count`, `hiring_manager_review_count`, `needs_decision_all`, `needs_decision_mine`, `needs_interview_all`, `needs_interview_mine`, `interviews_today`, `scorecards_due`, `forms_to_send`, `forms` (`[{name, stage, count}]`), `take_home_to_send`, `take_home_to_grade`, `offers_count` (`offers.count`, null when absent), `alerts_count` (`alerts.totalCount`). Only counts are read from `offers` and `alerts`; their item shapes are unverified and may carry candidate data.
+
+### `job posts <job>...`
+
+Source: `GET /plans/<job>/jobapp` (HTML, the Job Setup > Job Posts page). The page is recognized by `table#job_applications`; a page without it is `parse_error`, a `404` is `job_not_found`. One row per `tr.job-application`:
+
+`input`, `job_id`, `job_post_id` (`td.primary-column input[name=primary_post]` value), `title` (`span.job-application-title` text minus its `span.job-tag` children), `internal` (row class `internal`; `external` is false; neither or both is `parse_error`), `live` (row class `live`), `primary` (the radio is `checked`), `tracking_links_supported` (an `a.js-tracking-link-icon` whose `modal_path` is `/sourcing/tracking_links/new?greenhouse_job_application_id=<job_post_id>` for this row's id; a modal path naming another id is `parse_error`), `location` (`span.job-application__offices` text, surrounding parentheses stripped), `first_published_at` (`td.first-published-column` text as shown, `MM/DD/YYYY`; null when empty), `first_published_at_iso` (`YYYY-MM-DD`, omitted when the text does not parse), `job_board_id` and `job_board` (`td.board-column a[href=/jobboard/<id>]` and its text), `url` (`PageURL.JobPosts`: `<api-url>/plans/<job>/jobapp`).
+
+Live shape 2026-11-04 on two open jobs: one external post on the company board and one internal post per job, both live, the external one primary, only the external one carrying the tracking-link icon. The LinkedIn status column and the application count are not read. A non-numeric post or board id, or a duplicate post id on one page, is `parse_error`.
+
+Error codes: `invalid_job_id`, `job_not_found`, `forbidden`, `not_authed`, `parse_error`.
 
 ### `candidate list --job <id> [--stage NAME] [--status active|rejected|hired] [--cursor N] [--all]`
 
@@ -247,9 +259,19 @@ The download is a GET of `downloadUrl` through a separate `http.Client` with no 
 
 Error codes: `invalid_flags`, `invalid_application_id`, `application_not_found`, `forbidden` (fatal, as for the other `application` commands), `not_authed`, `parse_error`, `document_not_downloadable`, `download_failed`.
 
+### `tracking-link sources <post>`
+
+Source: `GET /sourcing/tracking_links/new?greenhouse_job_application_id=<post>` (HTML fragment, the "Get a Tracking Link" modal; XHR headers). Exactly one job post id. The fragment is recognized by `form#create_tracking_link_form` whose hidden `greenhouse_job_application_id` equals `<post>`; anything else is `parse_error`. A `404` is `job_post_not_found` (verified: unknown ids answer the 404 page; an internal post answers the form like an external one, 2026-11-04). One row per `<option>` with a non-empty `value` inside `select#tracking_link_source_id`:
+
+`input`, `job_post_id`, `source_id`, `name`, `group` (the enclosing `optgroup` label).
+
+Source names are not unique across groups (the live select had 410 options in 9 groups with a handful of repeated names), so each option is its own row and `source_id` is the only key. A non-numeric `value` or a repeated `source_id` is `parse_error`.
+
+Error codes: `invalid_job_post_id`, `job_post_not_found`, `forbidden`, `not_authed`, `parse_error`.
+
 ### Write commands
 
-The CLI is read-only except for the commands in this section. Each exists because of a Decisions entry below. None advances, rejects, skips, or moves an application.
+The CLI is read-only except for the commands in this section. Each exists because of a Decisions entry below. None advances, rejects, skips, or moves an application. Today the list is `review feedback` and `tracking-link create`.
 
 ### `review feedback <app> --rating strong_no|no|yes|strong_yes [--notes TEXT]`
 
@@ -270,6 +292,26 @@ One row:
 Error codes: `invalid_flags`, `invalid_application_id`, `application_not_found`, `not_reviewable`, `forbidden`, `not_authed`, `parse_error`, `http_error` (a `4xx` other than `401`/`403`/`404`, e.g. `422`, with sanitized detail), `write_outcome_unknown`. A failure while fetching the CSRF token happens before any `POST` and keeps its own code (`parse_error`, `not_authed`, `http_error`, `network_error`), never `write_outcome_unknown`.
 
 A second submission for the same application updates the existing quick-feedback scorecard rather than adding one (the review page replaces the entry with the same `id`; unverified live).
+
+### `tracking-link create <post> --source <source_id> [--credit <user_id>|me]`
+
+Creates (or recovers) the job-post tracking link Greenhouse shows in the "Get a Tracking Link" modal: the short URL `https://grnh.se/<token>`, which 301s to the public job post URL with `gh_src=<token>` appended. Exactly one job post id. `--source` is required and numeric; `--credit` is a positive numeric user id, the literal `me`, or absent (nobody gets credit, the UI's default). Flags are validated before any request (`invalid_flags`, no trailer). `me` is `sessionUserID()`; when that is `0` (a `GREENHOUSE_COOKIE` session) the command is fatal `identity_unavailable` with the hint to pass a numeric id or run `greenhouse auth login --chrome`.
+
+Sources, in order:
+
+1. Preflight `GET /sourcing/tracking_links/new?greenhouse_job_application_id=<post>` exactly as `tracking-link sources` reads it (same recognition, same errors). The requested `--source` must be one of the options, else fatal `source_not_found` listing the hint `greenhouse tracking-link sources <post>`; the option's `name` becomes the row's `source`. This preflight is what makes the server's `404` unambiguous: after it, a `404` from the `POST` is `http_error`, not `job_post_not_found`.
+2. `GET /dashboard` for the CSRF token (once per client).
+3. `POST /sourcing/tracking_links`, `application/x-www-form-urlencoded`, fields `greenhouse_job_application_id=<post>`, `user_id=<id or empty>`, `source_id=<id>`, with the JSON `Accept`, `X-Requested-With: XMLHttpRequest`, and `X-CSRF-Token`. Response `200 {"status":"success","url":"https://grnh.se/<token>"}` (verified live 2026-11-04). The endpoint is idempotent per `(post, user_id, source_id)`: three identical `POST`s answered the same token, and a different `user_id` or `source_id` answered a new one. `user_id` is sent empty, never `0`, for nobody, because the empty form is the one verified to be stable. An unknown post or source answers `404 {"status":"error"}`.
+
+Retry policy: the `POST` follows the normal retry set with no separate idempotency check, because the replay is the check: the same triple returns the existing link and never creates a second one. A `2xx` whose body is not JSON, or JSON whose `status` is not `success`, or without a `url` that parses as `https://grnh.se/<token>` (exactly one non-empty path segment, no query, no userinfo), is `write_outcome_unknown`; so is an exhausted retry budget, a `5xx`, or a transport failure after the first `POST` was sent. The hint for `write_outcome_unknown` is to rerun the identical command, which recovers the same link.
+
+One row:
+
+`input`, `job_post_id`, `source_id`, `source`, `credited_user_id` (null for nobody), `token` (the path segment of `url`), `url` (the server's short URL, verbatim after validation).
+
+Error codes: `invalid_flags`, `invalid_job_post_id`, `job_post_not_found`, `source_not_found`, `identity_unavailable`, `forbidden`, `not_authed`, `parse_error`, `http_error`, `write_outcome_unknown`. A failure while fetching the CSRF token keeps its own code.
+
+There is no list command. Greenhouse Recruiting has no page or endpoint that lists existing tracking links (the job post page, the job's Sourcing tab, and the job board page only offer the create modal; Greenhouse's own doc says a lost link must be regenerated). Harvest v3 `GET /v3/tracking_links` lists them but needs an API credential this user cannot mint. Because the endpoint is idempotent, rerunning `tracking-link create` with the same post, source, and credit recovers the existing link.
 
 ## Decisions
 
@@ -317,3 +359,7 @@ A second submission for the same application updates the existing quick-feedback
 - 2026-10-15 `candidate duplicates --cross-person` treats a per-person `403`/`404` as an inline error row, unlike the `application` commands where `403` is fatal: the sweep already proved the session can see the table, one private candidate must not hide every other pair, and `error_count` on the trailer plus exit 1 keeps the result from reading as complete.
 - 2026-10-15 `same_person` and cross-person findings are separate rows, not merged into one group: a merged row would need transitive closure over pairs and would hide which signal came from where. `matches` is a list so a pair flagged on several signals is one row.
 - 2026-10-14 Rows for jobs and applications carry `url`, a CLI-built browser link from `--api-url` and numeric ids. An agent reporting to Tammer guessed `app.greenhouse.io` and produced a 404; the CLI already knows the host. `url` is the only URL a row carries and the only exemption to the no-URLs rule; it never comes from a server field.
+- 2026-11-04 Second write command: `tracking-link create`. The web app's `POST /sourcing/tracking_links` is idempotent per `(post, user_id, source_id)` (verified with three identical posts), so the write pattern's idempotency check is the replay itself and `write_outcome_unknown` is recoverable by rerunning the command. No `list`: the web app has none and Harvest v3 needs a credential the user cannot get. `tracking-link` is its own resource (not nested under `job post`) because a link is addressed by job post id alone and a future read command would sit beside it.
+- 2026-11-04 `tracking-link create` emits the server's short URL as `url`. It is the deliverable, so the Privacy rule gains a named exception rather than a renamed field (`link`) that dodges `StripPaths`.
+- 2026-11-04 `--credit` defaults to nobody (the UI default); `me` resolves through `sessionUserID()` and is an error under `GREENHOUSE_COOKIE` rather than a silent `0`. `--source` is id-only: names repeat across groups, and `tracking-link sources` is the lookup.
+- 2026-11-04 `job posts` exists because nothing else exposes job post ids. `first_published_at` keeps the page's `MM/DD/YYYY` with an `_iso` sibling, following `applied_at`.
