@@ -117,6 +117,8 @@ func TestTrackingLinkCreateHappyPath(t *testing.T) {
 }
 
 func TestTrackingLinkCreateCredit(t *testing.T) {
+	// Source 4000011006 has a unique, entity-escaped name, so the row's
+	// source proves the option was matched by id and decoded once.
 	tests := []struct {
 		name   string
 		credit string
@@ -132,15 +134,15 @@ func TestTrackingLinkCreateCredit(t *testing.T) {
 			f := newFakeGreenhouse(t)
 			loggedIn(t, f, path, "live-session")
 			serveTrackingCreate(f, trackingCreated("9ioi4o5z6us"))
-			rows, _, err := run(t, f, "", "tracking-link", "create", "4712768006", "--source", "4000010006", "--credit", tt.credit)
+			rows, _, err := run(t, f, "", "tracking-link", "create", "4712768006", "--source", "4000011006", "--credit", tt.credit)
 			if err != nil {
 				t.Fatal(err)
 			}
 			post := postsIn(f.seen())[0]
-			if post.Form.Get("user_id") != tt.userID || len(post.Form) != 3 {
+			if post.Form.Get("user_id") != tt.userID || post.Form.Get("source_id") != "4000011006" || len(post.Form) != 3 {
 				t.Fatalf("form %v", post.Form)
 			}
-			if rows[0]["credited_user_id"] != tt.row || rows[0]["source"] != "LinkedIn (Social Media)" || rows[0]["source_id"] != float64(4000010006) || rows[0]["token"] != "9ioi4o5z6us" {
+			if rows[0]["credited_user_id"] != tt.row || rows[0]["source"] != "Example & Partners" || rows[0]["source_id"] != float64(4000011006) || rows[0]["token"] != "9ioi4o5z6us" {
 				t.Fatalf("row %v", rows[0])
 			}
 			// me is resolved from the stored credentials, never the network.
@@ -266,6 +268,7 @@ func TestTrackingLinkCreatePostRejected(t *testing.T) {
 
 func TestTrackingLinkCreateWriteOutcomeUnknown(t *testing.T) {
 	const rerun = "greenhouse tracking-link create 4712768006 --source 4000008006 --credit 123"
+	const serverURL = "evil.example.com/8aenu4kc6us"
 	tests := []struct {
 		name  string
 		post  http.HandlerFunc
@@ -277,9 +280,10 @@ func TestTrackingLinkCreateWriteOutcomeUnknown(t *testing.T) {
 		}, 1},
 		{"status error on 200", jsonResp(200, `{"status":"error"}`), 1},
 		{"success without url", jsonResp(200, `{"status":"success"}`), 1},
-		{"url on another host", jsonResp(200, `{"status":"success","url":"https://evil.example.com/8aenu4kc6us"}`), 1},
+		{"url on another host", jsonResp(200, `{"status":"success","url":"https://`+serverURL+`"}`), 1},
 		{"url with a query", jsonResp(200, `{"status":"success","url":"https://grnh.se/8aenu4kc6us?x=1"}`), 1},
 		{"url with two segments", jsonResp(200, `{"status":"success","url":"https://grnh.se/a/b"}`), 1},
+		{"302 to another page", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/sourcing/stats", http.StatusFound) }, 1},
 		{"500", statusResp(http.StatusInternalServerError), 1},
 		{"connection dropped", dropConnection, 1},
 		{"503 budget exhausted", statusResp(http.StatusServiceUnavailable), 3},
@@ -296,8 +300,9 @@ func TestTrackingLinkCreateWriteOutcomeUnknown(t *testing.T) {
 			if oErr.Input != "4712768006" || oErr.Endpoint != trackingCreatePath || !strings.Contains(oErr.Hint, rerun) {
 				t.Fatalf("err %+v", oErr)
 			}
-			if strings.Contains(oErr.Detail, "evil.example.com") == false && tt.name == "url on another host" {
-				t.Fatalf("detail should name the rejected url: %+v", oErr)
+			// A URL the server sent that failed validation never reaches output.
+			if strings.Contains(oErr.Detail, serverURL) || strings.Contains(oErr.Detail, "grnh.se/8aenu4kc6us") || strings.Contains(oErr.Detail, "grnh.se/a/b") {
+				t.Fatalf("detail repeats the rejected url: %+v", oErr)
 			}
 			if m := meta(t, rows); m["error"] != "write_outcome_unknown" || len(rows) != 1 {
 				t.Fatalf("rows %v", rows)
@@ -309,6 +314,27 @@ func TestTrackingLinkCreateWriteOutcomeUnknown(t *testing.T) {
 				t.Fatalf("the preflight runs once; retries carry no check: %d", f.count(trackingModalPath))
 			}
 		})
+	}
+}
+
+func TestTrackingLinkCreateRerunHintIsCanonical(t *testing.T) {
+	path := isolate(t)
+	f := newFakeGreenhouse(t)
+	loggedIn(t, f, path, "live-session")
+	serveTrackingCreate(f, statusResp(http.StatusInternalServerError))
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{" 4712768006 ", "--source", "+4000008006", "--credit", "0123"}, "greenhouse tracking-link create 4712768006 --source 4000008006 --credit 123"},
+		{[]string{"4712768006", "--source", "4000008006", "--credit", "me"}, "greenhouse tracking-link create 4712768006 --source 4000008006 --credit me"},
+		{[]string{"4712768006", "--source", "4000008006"}, "greenhouse tracking-link create 4712768006 --source 4000008006"},
+	} {
+		_, _, err := run(t, f, "", append([]string{"tracking-link", "create"}, tt.args...)...)
+		oErr := wantExit(t, err, output.ExitGeneral, "write_outcome_unknown")
+		if !strings.Contains(oErr.Hint, "'"+tt.want+"'") {
+			t.Fatalf("%v: hint %q should name %q", tt.args, oErr.Hint, tt.want)
+		}
 	}
 }
 

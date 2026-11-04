@@ -17,7 +17,7 @@ func TestParseTrackingLinkModal(t *testing.T) {
 		{ID: 4000009006, Name: "Twitter", Group: "Social Media"},
 		{ID: 4000010006, Name: "LinkedIn (Social Media)", Group: "Job Boards"},
 		{ID: 4000011006, Name: "Example & Partners", Group: "Job Boards"},
-		{ID: 4000012006, Name: "Tammer’s &lt;list&gt;", Group: "Job Boards"},
+		{ID: 4000012006, Name: "Alice’s &lt;list&gt;", Group: "Job Boards"},
 		{ID: 4000013006, Name: "Referral “Campaign”", Group: "Other"},
 		{ID: 4000014006, Name: "Ungrouped source"},
 	}
@@ -107,10 +107,18 @@ func TestTrackingLinkToken(t *testing.T) {
 		"", "9ioi4o5z6us", "http://grnh.se/abc", "https://evil.example.com/abc", "https://grnh.se.example.com/abc",
 		"https://grnh.se/", "https://grnh.se", "https://grnh.se/abc/def", "https://grnh.se/abc/", "https://grnh.se/abc?x=1",
 		"https://grnh.se/abc?", "https://grnh.se/abc#frag", "https://user@grnh.se/abc", "https://grnh.se:8443/abc", "://nope",
+		"https://grnh.se/%20", "https://grnh.se/a%0Ab", "https://grnh.se/a%2Fb", "https://grnh.se/a.b", "https://grnh.se/ünï",
 	}
 	for _, raw := range bad {
-		if got, err := TrackingLinkToken(raw); err == nil {
+		got, err := TrackingLinkToken(raw)
+		if err == nil {
 			t.Errorf("%q accepted as %q", raw, got)
+			continue
+		}
+		// "https://grnh.se" and "https://grnh.se/" are prefixes of the
+		// template the error names; every other rejected value must be absent.
+		if raw != "" && !strings.HasPrefix("https://grnh.se/<token>", raw) && strings.Contains(err.Error(), raw) {
+			t.Errorf("error repeats the rejected url: %v", err)
 		}
 	}
 }

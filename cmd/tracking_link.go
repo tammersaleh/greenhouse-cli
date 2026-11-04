@@ -178,7 +178,7 @@ func (c *TrackingLinkCreateCmd) Run(cli *CLI) error {
 		})
 	}
 
-	rerun := c.commandLine()
+	rerun := rerunCommand(post, sourceID, c.Credit)
 	var resp greenhouse.TrackingLinkResponse
 	if err := client.PostForm(ctx, greenhouse.TrackingLinkCreatePath, greenhouse.TrackingLinkForm(post, sourceID, credit), &resp); err != nil {
 		return fail(classifyTrackingLinkPostError(in, err, rerun))
@@ -200,12 +200,19 @@ func (c *TrackingLinkCreateCmd) Run(cli *CLI) error {
 	return p.PrintMeta(output.Meta{})
 }
 
-// commandLine is the invocation to rerun, as the write_outcome_unknown hint
-// names it: the same triple recovers the same link.
-func (c *TrackingLinkCreateCmd) commandLine() string {
-	line := fmt.Sprintf("greenhouse tracking-link create %s --source %s", c.Post, c.Source)
-	if c.Credit != "" {
-		line += " --credit " + c.Credit
+// rerunCommand is the invocation to rerun, as the write_outcome_unknown
+// hint names it: the same triple recovers the same link. Built from the
+// parsed ids so the hint is canonical whatever spelling was passed; the
+// credit keeps "me", which resolves to the same user.
+func rerunCommand(post, sourceID int64, credit string) string {
+	line := fmt.Sprintf("greenhouse tracking-link create %d --source %d", post, sourceID)
+	switch credit {
+	case "":
+	case "me":
+		line += " --credit me"
+	default:
+		id, _ := parsePositiveID(credit)
+		line += fmt.Sprintf(" --credit %d", id)
 	}
 	return line
 }
@@ -221,7 +228,7 @@ const trackingLinkModalEndpoint = "/sourcing/tracking_links/new"
 // job_post_not_found. Everything else leaves the outcome open and is
 // write_outcome_unknown: a 5xx whether or not the retry budget ran out, a
 // 429 budget, a connection or read failure, a 2xx whose body is not JSON,
-// or a cancelled or expired context.
+// a non-sign-in redirect, or a cancelled or expired context.
 func classifyTrackingLinkPostError(in string, err error, rerun string) error {
 	var notSent *api.NotSentError
 	if errors.As(err, &notSent) {
@@ -234,7 +241,7 @@ func classifyTrackingLinkPostError(in string, err error, rerun string) error {
 	var ae *api.AuthError
 	var fe *api.ForbiddenError
 	var he *api.HTTPError
-	if errors.As(err, &ae) || errors.As(err, &fe) || (errors.As(err, &he) && he.Status < 500) {
+	if errors.As(err, &ae) || errors.As(err, &fe) || (errors.As(err, &he) && he.Status >= 400 && he.Status < 500) {
 		return err
 	}
 	return trackingLinkOutcomeUnknown(in, "The tracking link POST failed and whether it landed is unknown: "+err.Error(), rerun)

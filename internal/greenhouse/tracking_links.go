@@ -2,8 +2,10 @@ package greenhouse
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -138,28 +140,34 @@ type TrackingLinkResponse struct {
 	URL    string `json:"url"`
 }
 
+// trackingLinkTokenPattern is the token charset: the live tokens are short
+// lower-case alphanumerics; URL-safe base64 characters are tolerated.
+var trackingLinkTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
 // TrackingLinkToken validates a short link and returns its token. The link
-// must be https on grnh.se with exactly one non-empty path segment and no
-// userinfo, query, or fragment; anything else is an error and the caller
-// treats the write outcome as unknown.
+// must be https on grnh.se with exactly one non-empty path segment of
+// URL-safe characters and no userinfo, query, or fragment; anything else
+// is an error and the caller treats the write outcome as unknown. The
+// rejected value is never repeated in the error: an unexpected URL from
+// the server is exactly what must not reach output.
 func TrackingLinkToken(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "", fmt.Errorf("tracking link url %q does not parse", raw)
+		return "", errors.New("the tracking link url does not parse")
 	}
 	switch {
 	case u.Scheme != "https":
-		return "", fmt.Errorf("tracking link url %q is not https", raw)
+		return "", errors.New("the tracking link url is not https")
 	case !strings.EqualFold(u.Host, trackingLinkHost):
-		return "", fmt.Errorf("tracking link url %q is not on %s", raw, trackingLinkHost)
+		return "", errors.New("the tracking link url is not on " + trackingLinkHost)
 	case u.User != nil:
-		return "", fmt.Errorf("tracking link url %q carries userinfo", raw)
+		return "", errors.New("the tracking link url carries userinfo")
 	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "":
-		return "", fmt.Errorf("tracking link url %q carries a query or fragment", raw)
+		return "", errors.New("the tracking link url carries a query or fragment")
 	}
 	token, ok := strings.CutPrefix(u.Path, "/")
-	if !ok || token == "" || strings.Contains(token, "/") {
-		return "", fmt.Errorf("tracking link url %q is not https://%s/<token>", raw, trackingLinkHost)
+	if !ok || token == "" || strings.Contains(token, "/") || !trackingLinkTokenPattern.MatchString(token) || u.EscapedPath() != u.Path {
+		return "", fmt.Errorf("the tracking link url is not https://%s/<token>", trackingLinkHost)
 	}
 	return token, nil
 }
