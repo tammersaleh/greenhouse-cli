@@ -35,12 +35,13 @@ type CLI struct {
 	httpClient      *http.Client
 	downloadClient  *http.Client
 
-	Auth        AuthCmd        `cmd:"" help:"Manage the Greenhouse session."`
-	Job         JobCmd         `cmd:"" help:"Jobs: list, pipeline counts, task counts."`
-	Candidate   CandidateCmd   `cmd:"" help:"Candidates: list a job's candidate table."`
-	Review      ReviewCmd      `cmd:"" help:"Review queues: applications awaiting review."`
-	Application ApplicationCmd `cmd:"" help:"Applications: detail, scorecards, stages, interviews, activity, documents."`
-	Version     VersionCmd     `cmd:"" help:"Show version."`
+	Auth         AuthCmd         `cmd:"" help:"Manage the Greenhouse session."`
+	Job          JobCmd          `cmd:"" help:"Jobs: list, pipeline counts, task counts."`
+	Candidate    CandidateCmd    `cmd:"" help:"Candidates: list a job's candidate table."`
+	Review       ReviewCmd       `cmd:"" help:"Review queues: applications awaiting review."`
+	Application  ApplicationCmd  `cmd:"" help:"Applications: detail, scorecards, stages, interviews, activity, documents."`
+	TrackingLink TrackingLinkCmd `cmd:"" name:"tracking-link" help:"Job post tracking links: sources, create."`
+	Version      VersionCmd      `cmd:"" help:"Show version."`
 }
 
 // Context returns a context honoring --timeout and --trace.

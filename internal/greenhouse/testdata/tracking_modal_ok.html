@@ -1,0 +1,34 @@
+<div class="modal-header"><h2>Get a Tracking Link</h2></div>
+<div class="modal-body">
+<form class="form" id="create_tracking_link_form" action="/sourcing/tracking_links" accept-charset="UTF-8" method="post">
+  <input name="utf8" type="hidden" value="&#x2713;">
+  <input type="hidden" name="authenticity_token" value="synthetic-form-token">
+  <input type="hidden" value="4712768006" name="greenhouse_job_application_id">
+  <div class="field">
+    <label for="user_id">Who gets credit?</label>
+    <input type="hidden" name="user_id" id="user_id" class="select2" data-url="/people/user_options.json?type=mapped_url">
+  </div>
+  <div class="field">
+    <label for="tracking_link_source_id">Source</label>
+    <select name="source_id" id="tracking_link_source_id" class="select2">
+      <option value="">Select a source</option>
+      <optgroup label="Social Media">
+        <option value="4000008006">LinkedIn (Social Media)</option>
+        <option value="4000009006">Twitter</option>
+      </optgroup>
+      <optgroup label="Job Boards">
+        <option value="4000010006">LinkedIn (Social Media)</option>
+        <option value="4000011006">Example &amp; Partners</option>
+        <option value="4000012006">Tammer&#8217;s &amp;lt;list&amp;gt;</option>
+      </optgroup>
+      <optgroup label="Other">
+        <option value="">(none)</option>
+        <option value="4000013006" selected="selected">Referral “Campaign”</option>
+      </optgroup>
+      <option value="4000014006">Ungrouped source</option>
+    </select>
+  </div>
+  <select name="unrelated"><option value="99">Not a source</option></select>
+  <input type="submit" value="Create" class="button">
+</form>
+</div>
