@@ -48,9 +48,10 @@ greenhouse job list --status closed --all
 greenhouse job list --cursor 2           # resume from a trailer's next_cursor
 greenhouse job pipeline 4563558006       # one row per stage with its active count
 greenhouse job tasks 4563558006 4563559006
+greenhouse job posts 4563558006          # one row per job post, with its job_post_id
 ```
 
-`job list` takes `--status open|closed|all|draft` (default `open`). Greenhouse serves fixed pages, so `--limit` is rejected; `--all` walks every page. Each row carries `url`, the job dashboard link (`<api-url>/sdash/<id>`). `job pipeline` and `job tasks` take one or more job ids, echo each as `input`, and report an unknown id inline as `job_not_found` (exit 1, `_meta.error_count`). Reviewable stages carry `interview_stage_id`.
+`job list` takes `--status open|closed|all|draft` (default `open`). Greenhouse serves fixed pages, so `--limit` is rejected; `--all` walks every page. Each row carries `url`, the job dashboard link (`<api-url>/sdash/<id>`). `job pipeline` and `job tasks` take one or more job ids, echo each as `input`, and report an unknown id inline as `job_not_found` (exit 1, `_meta.error_count`). Reviewable stages carry `interview_stage_id`. `job posts` reads the Job Setup > Job Posts page: `job_post_id`, `title`, `internal`, `live`, `primary`, `tracking_links_supported`, `location`, `first_published_at` (with `_iso`), `job_board_id`, `job_board`, `url`. It is the only place job post ids come from.
 
 ### Candidates
 
@@ -88,9 +89,21 @@ greenhouse review feedback 54368141006 --rating yes
 greenhouse review feedback 54368141006 --rating strong_yes --notes "Strong systems background."
 ```
 
-The one command that writes. It leaves the review page's quick rating (`strong_no`, `no`, `yes`, `strong_yes`; `definitely_not` is accepted as an alias of `strong_no`) with optional notes on one application, the same as the "Leave feedback" button. It does not advance, reject, or skip. The application must be in a reviewable stage; otherwise the command exits 1 with `not_reviewable`. The row carries `scorecard_id`, `rating`, `notes`, and `submitted_at` as the server stored them; `rating` uses the same names as `overall_recommendation` on `application scorecards`. Submitting again updates the same scorecard.
+One of the two commands that write (the other is `tracking-link create`). It leaves the review page's quick rating (`strong_no`, `no`, `yes`, `strong_yes`; `definitely_not` is accepted as an alias of `strong_no`) with optional notes on one application, the same as the "Leave feedback" button. It does not advance, reject, or skip. The application must be in a reviewable stage; otherwise the command exits 1 with `not_reviewable`. The row carries `scorecard_id`, `rating`, `notes`, and `submitted_at` as the server stored them; `rating` uses the same names as `overall_recommendation` on `application scorecards`. Submitting again updates the same scorecard.
 
 If the POST fails in a way that leaves the result open (a gateway error after retries, a lost connection), the command exits 1 with `write_outcome_unknown`; check `greenhouse application scorecards <app>` before resubmitting.
+
+### Tracking links
+
+```bash
+greenhouse tracking-link sources 4712768006                                   # the modal's source list for a job post
+greenhouse tracking-link create 4712768006 --source 4000008006                # mint the link, nobody credited
+greenhouse tracking-link create 4712768006 --source 4000008006 --credit me    # credit the session user
+```
+
+`sources` lists one row per option of the "Get a Tracking Link" modal for a job post (`source_id`, `name`, `group`); names repeat across groups, so pass the id. `create` is the second command that writes: it POSTs the modal's form and prints `source`, `credited_user_id` (null for nobody), `token`, and `url`, the `https://grnh.se/<token>` short link Greenhouse returned. `--credit` takes a numeric user id or `me`; `me` needs a stored session (`identity_unavailable` under `GREENHOUSE_COOKIE`). An unknown job post is `job_post_not_found`, a source the modal does not offer is `source_not_found`.
+
+There is no list: Greenhouse Recruiting has no page or endpoint that lists existing tracking links. The create endpoint is idempotent per post, source, and credited user, so rerunning `create` with the same arguments returns the existing link, which is also the recovery for `write_outcome_unknown`.
 
 ### Applications
 

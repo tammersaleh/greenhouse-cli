@@ -1,6 +1,6 @@
 ---
 name: greenhouse-cli
-description: "Read Tammer's Greenhouse hiring pipeline: his reqs, candidates per stage, the HM review queue, and per-application detail (contact, stages, scorecards, interviews, activity, attached documents with download), and leave his quick review rating on an application. Load this BEFORE running any `greenhouse` command - the CLI has its own grammar (`greenhouse job pipeline <job>`, `greenhouse candidate list --job <id>`), not Greenhouse URL paths. Reach for it on any question about who is in a req, what stage they are in, what is waiting on Tammer, or what happened with a candidate."
+description: "Read Tammer's Greenhouse hiring pipeline: his reqs, candidates per stage, the HM review queue, and per-application detail (contact, stages, scorecards, interviews, activity, attached documents with download), leave his quick review rating on an application, and mint job post tracking links. Load this BEFORE running any `greenhouse` command - the CLI has its own grammar (`greenhouse job pipeline <job>`, `greenhouse candidate list --job <id>`), not Greenhouse URL paths. Reach for it on any question about who is in a req, what stage they are in, what is waiting on Tammer, or what happened with a candidate."
 argument-hint: ""
 allowed-tools:
   - Bash(greenhouse *)
@@ -11,8 +11,9 @@ allowed-tools:
 CLI over Greenhouse's internal web-app API, authenticated with Tammer's
 Chrome session, so it sees exactly what his login sees. Every command is
 read-only except `review feedback`, which leaves a quick rating with
-optional notes on one application. Nothing else writes: no advancing,
-rejecting, skipping, notes, tags, or following.
+optional notes on one application, and `tracking-link create`, which mints
+a job post tracking link. Nothing else writes: no advancing, rejecting,
+skipping, notes, tags, or following.
 
 ## Auth
 
@@ -29,7 +30,7 @@ stored file. Never print, log, or store the cookie.
 
 JSONL on stdout, one object per line, then a `_meta` trailer, always
 present: `{"_meta":{"has_more":false}}`. List commands add `next_cursor`.
-Info commands (`job pipeline`, `job tasks`, every `application` verb) take
+Info commands (`job pipeline`, `job tasks`, `job posts`, every `application` verb) take
 one or more ids, echo each as `input`, and report a bad id inline
 (`{"input":"1","error":"job_not_found",...}`) with `_meta.error_count`.
 Fatal errors are one JSON object on stderr with `error`, `detail`, `hint`.
@@ -58,6 +59,7 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 | My jobs | `greenhouse job list [--status open\|closed\|all\|draft] [--all]` | `id`, `name`, `requisition_id`, `department`, `location`, `active_candidates`, `new_candidates`, `days_open`, `is_template`, `approval_pending`, `following`, `job_tags`, `role_tags`, `url` |
 | Count per stage | `greenhouse job pipeline 4563558006` | `input`, `job_id`, `stage`, `order`, `count`, `reviewable`, `review_permitted`, `interview_stage_id` (reviewable stages only) |
 | What is waiting on the job | `greenhouse job tasks 4563558006` | `input`, `job_id`, `application_review_count`, `hiring_manager_review_count`, `needs_decision_all`, `needs_decision_mine`, `needs_interview_all`, `needs_interview_mine`, `interviews_today`, `scorecards_due`, `forms_to_send`, `forms`, `take_home_to_send`, `take_home_to_grade`, `offers_count`, `alerts_count` |
+| Job posts and their ids | `greenhouse job posts 4563558006` | `input`, `job_id`, `job_post_id`, `title`, `internal`, `live`, `primary`, `tracking_links_supported`, `location`, `first_published_at`, `first_published_at_iso`, `job_board_id`, `job_board`, `url` |
 | Candidates on a job | `greenhouse candidate list --job 4563558006 [--stage "Onsite"] [--status active\|rejected\|hired] [--cursor 2] [--all]` | `job_id`, `person_id`, `application_id`, `interview_stage_id`, `name`, `company`, `stage`, `status_text`, `url` |
 | People who applied more than once | `greenhouse candidate duplicates [--job 4563558006 ...] [--status active\|all] [--cross-person]` | `person_ids`, `matches` (`same_person`, or the alert flags `same_email`, `same_name`, `same_phone`, `same_linkedin`), `applications` (`[{person_id, application_id, job_id, job_name, stage, status_text, url}]`), `url` |
 | Review queue | `greenhouse review list --job 4563558006 [--stage application_review\|hiring_manager_review]` | `job_id`, `review_type`, `application_id`, `person_id`, `position`, `total`, `url` |
@@ -66,6 +68,8 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 | Interviews, scheduled or not | `greenhouse application interviews <app>...` | `input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview`, `interview_id`, `interview_step_id`, `status`, `scheduled_at`, `ends_at`, `location`, `video_provider`, `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]`), `scorecard_submitted`, `take_home_test`, `scorecard_only`, `priority` |
 | Submitted scorecards | `greenhouse application scorecards <app>...` | `input`, `application_id`, `scorecard_id`, `interview`, `interviewer`, `interviewer_id`, `is_mine`, `submitted_at`, `overall_recommendation`, `edited`, `body`, `body_text`, `attributes`, `questions` |
 | Leave a review rating (writes) | `greenhouse review feedback <app> --rating strong_no\|no\|yes\|strong_yes [--notes TEXT]` | `input`, `application_id`, `person_id`, `scorecard_id`, `rating`, `notes`, `submitted_at` |
+| Tracking link sources for a job post | `greenhouse tracking-link sources <post>` | `input`, `job_post_id`, `source_id`, `name`, `group` |
+| Mint a tracking link (writes) | `greenhouse tracking-link create <post> --source <source_id> [--credit <user_id>\|me]` | `input`, `job_post_id`, `source_id`, `source`, `credited_user_id`, `token`, `url` |
 | Attached files, optionally downloaded | `greenhouse application documents <app>... [--type resume\|cover_letter\|other] [--out DIR]` | `input`, `application_id`, `document_id`, `type`, `extension`, `display_name`, `file_name`, `visibility`, `virus_status`, `stage_name`, `from_profile`, plus `path` and `bytes` with `--out` |
 | Activity feed | `greenhouse application activity <app>...` | `input`, `application_id`, `activity_id`, `kind` (`activity`, `email`, `interview`, `note`), `author`, `created_at`, `subject`, `visibility`, `email_from`, `email_to`, `email_cc`, `body`, `body_text` |
 
@@ -80,8 +84,9 @@ Never assemble a Greenhouse link yourself: the host is tenant-specific
 
 ## Writing: `review feedback`
 
-`greenhouse review feedback <app> --rating yes [--notes "..."]` is the only
-command that changes Greenhouse. It submits the review page's "Leave
+`greenhouse review feedback <app> --rating yes [--notes "..."]` is one of
+the two commands that change Greenhouse (the other is `tracking-link
+create`). It submits the review page's "Leave
 feedback" quick rating on one application. It does not advance, reject, or
 skip the application, and it cannot be batched. Only run it when Tammer has
 said which application to rate and how; never infer a rating from a
@@ -99,6 +104,30 @@ adding one. `write_outcome_unknown` (exit 1) means the POST failed after
 retries and the result is not known: run `greenhouse application scorecards
 <app>` and look for the quick-feedback scorecard before resubmitting.
 `notes` in the row is what the server stored, not what was sent.
+
+## Writing: `tracking-link create`
+
+A tracking link is a `https://grnh.se/<token>` short URL that opens the
+public job post with `gh_src=<token>`, so applications through it are
+attributed to a source (and optionally a user). To mint one:
+
+1. `greenhouse job posts <job>` for the `job_post_id` (the external post,
+   `tracking_links_supported: true`).
+2. `greenhouse tracking-link sources <post>` for the `source_id`. Names
+   repeat across groups (`LinkedIn` exists in several); pick by `group` and
+   pass the id.
+3. `greenhouse tracking-link create <post> --source <source_id>` and, when
+   Tammer wants the credit, `--credit me`. Nobody is credited by default,
+   as in the UI.
+
+The row's `url` is the link to hand to Tammer; `token` is its path. The
+endpoint is idempotent per post, source, and credited user: rerunning the
+same command returns the same link and never makes a second one, so
+`write_outcome_unknown` (exit 1) is recovered by rerunning the identical
+command. There is no list command; Greenhouse has no page that lists
+existing links, so a lost link is recovered the same way. `--credit me`
+needs the stored session (`identity_unavailable` under `GREENHOUSE_COOKIE`);
+pass the numeric user id from `greenhouse auth status` instead.
 
 ## Recipes
 
@@ -157,6 +186,8 @@ What is scheduled: `greenhouse application interviews <app>` and filter on
   file; a `download_failed` row means rerun. Join URLs for video calls are
   stripped too.
 - `job list` fits on one page in practice; `--all` is harmless.
+- Job post ids are not job ids. `tracking-link` commands take the
+  `job_post_id` from `job posts`; a job id there is `job_post_not_found`.
 - `candidate duplicates` has no `--cursor` or `--all`: it always sweeps
   everything asked for. A trailer with `error` and `has_more: true` means
   the sweep stopped early and the rows above are incomplete; rerun it.
