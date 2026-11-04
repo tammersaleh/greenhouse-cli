@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.2.0](https://github.com/tammersaleh/greenhouse-cli/compare/v2.1.0...v2.2.0) (2026-11-04)
+
+
+### Features
+
+* job posts lists a job's job posts with their ids ([fb67500](https://github.com/tammersaleh/greenhouse-cli/commit/fb675008ba4058b4447944fb4fbb8cd8ab5c1f6b))
+* tracking-link create mints a job post's short tracking link ([0fd25a3](https://github.com/tammersaleh/greenhouse-cli/commit/0fd25a3b90dbc970663fed47b2aaf9d5833e2060))
+* tracking-link sources lists a job post's tracking link sources ([4b48e68](https://github.com/tammersaleh/greenhouse-cli/commit/4b48e6851905dc26b4fbf3e796726338e8028226))
+
+
+### Bug Fixes
+
+* tracking-link create keeps server status text out of detail ([39bacbd](https://github.com/tammersaleh/greenhouse-cli/commit/39bacbd240f422560dc4617feba9859adf4df53e))
+* tracking-link create never echoes a rejected server url ([34f72da](https://github.com/tammersaleh/greenhouse-cli/commit/34f72da741c02808d1fce00a0e72cb8704ad4457))
+
 ## [2.1.0](https://github.com/tammersaleh/greenhouse-cli/compare/v2.0.2...v2.1.0) (2026-10-16)
 
 
