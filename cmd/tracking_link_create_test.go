@@ -200,7 +200,10 @@ func TestTrackingLinkCreatePreflightErrors(t *testing.T) {
 		wantCode int
 		wantErr  string
 	}{
-		{"unknown post", "4712769006", "live-session", nil, output.ExitGeneral, "job_post_not_found"},
+		{"unknown post (live: 500 error page)", "4712769006", "live-session", nil, output.ExitGeneral, "job_post_not_found"},
+		{"404 is mapped the same way", "4712768006", "live-session", statusResp(http.StatusNotFound), output.ExitGeneral, "job_post_not_found"},
+		{"503 budget exhausted stays http_error", "4712768006", "live-session", statusResp(http.StatusServiceUnavailable), output.ExitGeneral, "http_error"},
+		{"other 5xx stays http_error", "4712768006", "live-session", statusResp(http.StatusNotImplemented), output.ExitGeneral, "http_error"},
 		{"dead session", "4712768006", "dead-session", nil, output.ExitAuth, "not_authed"},
 		{"403", "4712768006", "live-session", statusResp(http.StatusForbidden), output.ExitGeneral, "forbidden"},
 		{"form for another post", "4712768006", "live-session", func(w http.ResponseWriter, r *http.Request) {
@@ -223,6 +226,9 @@ func TestTrackingLinkCreatePreflightErrors(t *testing.T) {
 			}
 			if len(postsIn(f.seen())) != 0 || f.count("/dashboard") != 0 {
 				t.Fatalf("a failed preflight must not POST: %v", methodsOf(f.seen()))
+			}
+			if tt.wantErr == "job_post_not_found" && f.count(trackingModalPath) != 1 {
+				t.Fatalf("a 500 is the not-found answer, never retried: %d requests", f.count(trackingModalPath))
 			}
 		})
 	}

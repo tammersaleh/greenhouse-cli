@@ -34,8 +34,8 @@ func trackingModalHTML(postID int64) string {
 }
 
 // serveTrackingModal installs GET /sourcing/tracking_links/new answering
-// the modal for the given posts and 404 for any other id, with the sign-in
-// redirect for a dead session.
+// the modal for the given posts and the live 500 error page for any other
+// id, with the sign-in redirect for a dead session.
 func serveTrackingModal(f *fakeGreenhouse, posts ...int64) {
 	f.handle(trackingModalPath, func(w http.ResponseWriter, r *http.Request) {
 		if sessionOf(r) != "live-session" {
@@ -50,9 +50,11 @@ func serveTrackingModal(f *fakeGreenhouse, posts ...int64) {
 				return
 			}
 		}
+		// Live 2026-11-04: an unknown post answers the generic HTML error
+		// page with status 500, not a 404.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprint(w, "<html><body>Not Found</body></html>")
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, "<html><body><h1>We're sorry, but something went wrong.</h1></body></html>")
 	})
 }
 
@@ -122,7 +124,8 @@ func TestTrackingLinkSourcesErrors(t *testing.T) {
 		wantCode int
 		wantErr  string
 	}{
-		{"unknown post", "4712769006", "live-session", nil, output.ExitGeneral, "job_post_not_found"},
+		{"unknown post (live: 500 error page)", "4712769006", "live-session", nil, output.ExitGeneral, "job_post_not_found"},
+		{"404 is mapped the same way", "4712768006", "live-session", statusResp(http.StatusNotFound), output.ExitGeneral, "job_post_not_found"},
 		{"dead session", "4712768006", "dead-session", nil, output.ExitAuth, "not_authed"},
 		{"403", "4712768006", "live-session", statusResp(http.StatusForbidden), output.ExitGeneral, "forbidden"},
 		{"form for another post", "4712768006", "live-session", func(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +136,8 @@ func TestTrackingLinkSourcesErrors(t *testing.T) {
 		}, output.ExitGeneral, "parse_error"},
 		{"json instead of the fragment", "4712768006", "live-session", jsonResp(200, `{"status":"error"}`), output.ExitGeneral, "parse_error"},
 		{"503 after retries", "4712768006", "live-session", statusResp(http.StatusServiceUnavailable), output.ExitGeneral, "http_error"},
+		{"other 5xx stays http_error", "4712768006", "live-session", statusResp(http.StatusNotImplemented), output.ExitGeneral, "http_error"},
+		{"other 4xx stays http_error", "4712768006", "live-session", statusResp(http.StatusUnprocessableEntity), output.ExitGeneral, "http_error"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,6 +152,9 @@ func TestTrackingLinkSourcesErrors(t *testing.T) {
 			oErr := wantExit(t, err, tt.wantCode, tt.wantErr)
 			if tt.wantErr == "job_post_not_found" && (oErr.Input != tt.post || oErr.Endpoint != trackingModalPath || !strings.Contains(oErr.Hint, "greenhouse job posts")) {
 				t.Fatalf("err %+v", oErr)
+			}
+			if tt.wantErr == "job_post_not_found" && f.count(trackingModalPath) != 1 {
+				t.Fatalf("a 500 is the not-found answer, never retried: %d requests", f.count(trackingModalPath))
 			}
 			if m := meta(t, rows); m["error"] != tt.wantErr || len(rows) != 1 {
 				t.Fatalf("rows %v", rows)

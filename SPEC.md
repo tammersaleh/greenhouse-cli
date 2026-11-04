@@ -261,13 +261,13 @@ Error codes: `invalid_flags`, `invalid_application_id`, `application_not_found`,
 
 ### `tracking-link sources <post>`
 
-Source: `GET /sourcing/tracking_links/new?greenhouse_job_application_id=<post>` (HTML fragment, the "Get a Tracking Link" modal; XHR headers). Exactly one job post id. The fragment is recognized by `form#create_tracking_link_form` whose hidden `greenhouse_job_application_id` equals `<post>`; anything else is `parse_error`. A `404` is `job_post_not_found` (verified: unknown ids answer the 404 page; an internal post answers the form like an external one, 2026-11-04). One row per `<option>` with a non-empty `value` inside `select#tracking_link_source_id`:
+Source: `GET /sourcing/tracking_links/new?greenhouse_job_application_id=<post>` (HTML fragment, the "Get a Tracking Link" modal; XHR headers). Exactly one job post id. The fragment is recognized by `form#create_tracking_link_form` whose hidden `greenhouse_job_application_id` equals `<post>`; anything else is `parse_error`. An unknown id answers the generic HTML error page with a `500` (verified live 2026-11-04 with three unknown ids), so exactly a `500` or a `404` is `job_post_not_found`; any other status, including a retryable one (`429`, `502`, `503`, `504`) whose budget ran out, keeps its own code (`http_error`). An internal post answers the form like an external one. One row per `<option>` with a non-empty `value` inside `select#tracking_link_source_id`:
 
 `input`, `job_post_id`, `source_id`, `name`, `group` (the enclosing `optgroup` label).
 
 Source names are not unique across groups (the live select had 410 options in 9 groups with a handful of repeated names), so each option is its own row and `source_id` is the only key. A non-numeric `value` or a repeated `source_id` is `parse_error`.
 
-Error codes: `invalid_job_post_id`, `job_post_not_found`, `forbidden`, `not_authed`, `parse_error`.
+Error codes: `invalid_job_post_id`, `job_post_not_found`, `forbidden`, `not_authed`, `parse_error`, `http_error`.
 
 ### Write commands
 

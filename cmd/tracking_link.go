@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/tammersaleh/greenhouse-cli/v2/internal/api"
 	"github.com/tammersaleh/greenhouse-cli/v2/internal/auth"
@@ -55,15 +56,19 @@ func (c *TrackingLinkSourcesCmd) Run(cli *CLI) error {
 
 // fetchTrackingLinkSources reads GET /sourcing/tracking_links/new for one
 // post (an HTML fragment requested with the XHR headers) and parses its
-// source select. A 404 is job_post_not_found; a fragment that is not the
-// form for this post is a ParseError.
+// source select. An unknown post answers the HTML error page with a 500
+// (live 2026-11-04), so exactly a 500 or a 404 is job_post_not_found;
+// every other failure, including a retryable status whose budget ran
+// out, keeps its own code. A fragment that is not the form for this post
+// is a ParseError.
 func fetchTrackingLinkSources(ctx context.Context, client *api.Client, in string, post int64) ([]greenhouse.TrackingLinkSource, error) {
 	path := greenhouse.TrackingLinkModalPath(post)
 	resp, err := client.Get(ctx, path, api.ModeJSON)
 	if err != nil {
 		var nf *api.NotFoundError
-		if errors.As(err, &nf) {
-			return nil, jobPostNotFound(in, nf.Endpoint)
+		var he *api.HTTPError
+		if errors.As(err, &nf) || (errors.As(err, &he) && he.Status == http.StatusInternalServerError) {
+			return nil, jobPostNotFound(in, trackingLinkModalEndpoint)
 		}
 		return nil, err
 	}
