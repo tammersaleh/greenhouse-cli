@@ -184,7 +184,7 @@ func (c *TrackingLinkCreateCmd) Run(cli *CLI) error {
 		return fail(classifyTrackingLinkPostError(in, err, rerun))
 	}
 	if resp.Status != "success" {
-		return fail(trackingLinkOutcomeUnknown(in, fmt.Sprintf("the server answered 2xx with status %q instead of success", resp.Status), rerun))
+		return fail(trackingLinkOutcomeUnknown(in, "the server answered 2xx with a status other than success", rerun))
 	}
 	token, err := greenhouse.TrackingLinkToken(resp.URL)
 	if err != nil {
