@@ -181,7 +181,7 @@ Run each feature in its own sub-agent (`fork` when it needs the current conversa
 
 ## Release versioning
 
-Releases are automated via release-please + GoReleaser. Release-please watches main; a version-bumping commit opens a release PR that auto-merges once CI is green; the merge cuts a tag and GitHub Release; GoReleaser builds binaries. Nobody runs `git tag` by hand and nobody clicks Merge on the release PR.
+Releases are automated via release-please + GoReleaser. `release.yml` runs `verify` (the steps in `ci.yml` plus govulncheck) on every push to main except the release commit itself. Release-please runs only after `verify` passes. A version-bumping commit opens a release PR that merges at once. The merge push cuts a tag and GitHub Release, and GoReleaser builds binaries. Nobody runs `git tag` by hand and nobody clicks Merge on the release PR.
 
 Commit type is the release trigger, not a style choice:
 
@@ -194,9 +194,7 @@ The config has no `bump-minor-pre-major`, so the 2026-10-09 `fix!:` cut 1.0.0 st
 
 Rules: one type per commit (split mixed intent); never downgrade a type to avoid a release or upgrade one to force it; imperative subject under ~70 chars. The version number is never a reason to ask.
 
-Pushing a non-releasing commit to main after the release PR opens leaves that PR `BEHIND` and auto-merge never fires. Either push cleanup before the `feat:`/`fix:`, or when `gh pr view N --json mergeStateStatus` says `BEHIND`, run `gh pr update-branch N`.
-
-The `RELEASE_PAT` repository secret (user-attributed PAT with `repo` scope, shared with the siblings) must be set on this repo before the first release; copy it from the "Github Release Automation Token" item in the personal 1Password vault (`op item get` needs `--account my.1password.com`; check the value's length before piping into `gh secret set`, which accepts empty stdin silently). The manifest starts at `0.1.0`; the first `feat:` cuts `0.2.0`.
+The `RELEASE_PAT` repository secret opens and merges the release PR. It is a fine-grained PAT covering the six CLI repos with contents and pull requests write, and nothing else. It must be set on this repo before the first release. The sibling repos with a Homebrew cask also carry `HOMEBREW_TAP_TOKEN` (tap repo only) for the cask push. This repo publishes no cask and needs no tap token. Copy `RELEASE_PAT` from the "Github Release Automation Token" item in the personal 1Password vault (`op item get` needs `--account my.1password.com`; check the value's length before piping into `gh secret set`, which accepts empty stdin silently). The manifest starts at `0.1.0`; the first `feat:` cuts `0.2.0`.
 
 ## Distribution
 
@@ -229,7 +227,11 @@ golangci-lint is v2. `errcheck` is disabled for `_test.go` only (`.golangci.yml`
 
 ## Git
 
-Personal project. Commit on a branch or directly on main, merge, push. Don't open pull requests; `gh pr create` is not part of any flow here. The only PR is the release-please automation PR.
+Personal project. Commit on a branch or directly on main, merge, push. Don't open pull requests; `gh pr create` is not part of any flow here. The only PRs are release-please's and Dependabot's.
+
+Dependabot opens monthly grouped PRs for `gomod` and `github-actions`, and `pr.yml` merges them once tests pass. A merged bump cuts no release by itself. It ships with the next pushed release. Major versions are ignored, so bump those by hand.
+
+Three workflow files: `ci.yml` holds the test steps and is reusable only, `pr.yml` calls it for pull requests and merges Dependabot PRs, `release.yml` calls it as `verify` for pushes to main. Jobs in `ci.yml` must stay at `contents: read`. A called workflow cannot request more than its caller grants.
 
 The SSH remote key is fingerprint-gated, so a non-interactive `git push origin` over SSH fails. Push over HTTPS with the gh credential helper (`gh auth setup-git` once, then `git push https://github.com/tammersaleh/greenhouse-cli.git main:main`). Exception: changes under `.github/workflows/` need a token with the `workflow` scope; push those over SSH with the fingerprint. Because release-please's merge advances remote main, fetch and rebase over HTTPS before each subsequent push:
 
