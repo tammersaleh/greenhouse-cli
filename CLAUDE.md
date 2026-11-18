@@ -241,7 +241,7 @@ git fetch https://github.com/tammersaleh/greenhouse-cli.git main && git rebase F
 
 ## Toolchain
 
-The shell's `go` is newer than `go.mod` (1.25) and `go get` silently bumps the `go` directive. Run Go through mise: `mise run ...` or `GOTOOLCHAIN=local mise exec -- go ...`. Check `go.mod` before committing.
+Run Go through mise: `mise run ...` or `GOTOOLCHAIN=local mise exec -- go ...`. A bare `go` in the shell may be a different version than `mise.toml` pins (1.27) and downloads a toolchain to satisfy `go.mod`. Check `go.mod` before committing.
 
 ## Sandbox
 
