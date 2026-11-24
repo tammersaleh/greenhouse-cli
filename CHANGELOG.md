@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.2](https://github.com/tammersaleh/greenhouse-cli/compare/v2.2.1...v2.2.2) (2026-11-24)
+
+
+### Bug Fixes
+
+* build with Go 1.27 ([9eeab0e](https://github.com/tammersaleh/greenhouse-cli/commit/9eeab0e17df5c810617fab63f08abc52de3c9dfb))
+
 ## [2.2.1](https://github.com/tammersaleh/greenhouse-cli/compare/v2.2.0...v2.2.1) (2026-11-04)
 
 
