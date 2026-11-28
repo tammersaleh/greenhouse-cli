@@ -1,5 +1,7 @@
 # greenhouse-cli
 
+You are the owner and long-term maintainer of this codebase, and its design is up to you.
+
 Agent-first CLI for reading Greenhouse Recruiting as the logged-in user. The binary is `greenhouse`; the repository and Go module are `greenhouse-cli` (mirroring `lattice-cli` -> `lattice`, `slack-cli` -> `slack`). Go, Kong, JSONL output, non-interactive and scriptable.
 
 `SPEC.md` is the source of truth for the command surface and output contract. `README.md` is user-facing usage. `skills/greenhouse-cli/SKILL.md` is the agent-facing skill. The sibling repo at `~/src/github.com/tammersaleh/lattice-cli` is the reference implementation for everything below (its `internal/output` is copied here verbatim, its `internal/auth/chrome.go` is the Chrome cookie reader to adapt); when this file is silent, do what it does. The project plan with the discovery narrative lives in the brain repo at `~/brain/cw/projects/greenhouse-cli/plan.md`.
