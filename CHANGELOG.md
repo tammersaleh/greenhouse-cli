@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.3](https://github.com/tammersaleh/greenhouse-cli/compare/v2.2.2...v2.2.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **deps:** bump the gomod group with 2 updates ([#21](https://github.com/tammersaleh/greenhouse-cli/issues/21)) ([1a885b7](https://github.com/tammersaleh/greenhouse-cli/commit/1a885b7cb5fd9a9551b146f489d7b5344b665595))
+
 ## [2.2.2](https://github.com/tammersaleh/greenhouse-cli/compare/v2.2.1...v2.2.2) (2026-11-24)
 
 
