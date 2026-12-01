@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0](https://github.com/tammersaleh/greenhouse-cli/compare/v2.2.3...v2.3.0) (2026-12-01)
+
+
+### Features
+
+* add scorecard_url and interview_kit_id to application interviews rows ([7999ca1](https://github.com/tammersaleh/greenhouse-cli/commit/7999ca1f0b53259cf98baf978073a7ac9e82931f))
+
 ## [2.2.3](https://github.com/tammersaleh/greenhouse-cli/compare/v2.2.2...v2.2.3) (2026-11-28)
 
 
