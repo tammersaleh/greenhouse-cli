@@ -368,6 +368,13 @@ func TestNewInterviewRows(t *testing.T) {
 			t.Errorf("unscheduled row missing %s: %s", want, unscheduled)
 		}
 	}
+	// The link is emitted whatever the status says.
+	skipped := jsonOf(t, rows[2])
+	for _, want := range []string{`"status":"SKIPPED"`, `"interview_kit_id":7003`, `"scorecard_url":"https://gh.example/guides/7003/people/1001?application_id=2001#scorecard"`} {
+		if !contains(skipped, want) {
+			t.Errorf("skipped row missing %s: %s", want, skipped)
+		}
+	}
 	for _, leak := range []string{"join_url", "zoom.example.com", "_path", "notes"} {
 		if contains(got, leak) || contains(unscheduled, leak) {
 			t.Fatalf("interview rows leak %q", leak)

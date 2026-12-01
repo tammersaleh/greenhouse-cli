@@ -594,14 +594,12 @@ func TestApplicationInterviews(t *testing.T) {
 	if unscheduled["scheduled_at"] != nil || unscheduled["scorecard_submitted"] != false || fmt.Sprint(unscheduled["interviewers"]) != "[]" {
 		t.Errorf("unscheduled: %v", unscheduled)
 	}
-	// A null kit id is a null scorecard_url, and so is an absent one.
-	for i, row := range rows[:3] {
-		if i == 1 {
-			continue
-		}
+	// A kit id the server omits (rows[0]) or sends as null (rows[2]) is a
+	// null interview_kit_id and a null scorecard_url, both keys present.
+	for name, row := range map[string]map[string]any{"absent kit id": rows[0], "null kit id": rows[2]} {
 		for _, k := range []string{"interview_kit_id", "scorecard_url"} {
 			if v, ok := row[k]; !ok || v != nil {
-				t.Errorf("row %d %s: %v (present %v)", i, k, v, ok)
+				t.Errorf("%s %s: %v (present %v)", name, k, v, ok)
 			}
 		}
 	}
