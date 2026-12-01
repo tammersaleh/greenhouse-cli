@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.4.0](https://github.com/tammersaleh/greenhouse-cli/compare/v2.3.0...v2.4.0) (2026-12-01)
+
+
+### Features
+
+* add PostJSONOnce for writes that must not be replayed ([5a9120d](https://github.com/tammersaleh/greenhouse-cli/commit/5a9120dbc2682b3d7af75df616dcad0a9526a5ae))
+* add scorecard submit ([235367a](https://github.com/tammersaleh/greenhouse-cli/commit/235367a97787c762053209c96fb009cd386cdc7b))
+
+
+### Bug Fixes
+
+* never hint a rerun after a sent scorecard POST ([c4835c3](https://github.com/tammersaleh/greenhouse-cli/commit/c4835c3842b650b0ad8f0959ab63a76c4c8622c9))
+* report an ambiguous scorecard POST failure as write_outcome_unknown ([1b2b39c](https://github.com/tammersaleh/greenhouse-cli/commit/1b2b39c0b64f9f38df403077d8bbdebe470b9733))
+
 ## [2.3.0](https://github.com/tammersaleh/greenhouse-cli/compare/v2.2.3...v2.3.0) (2026-12-01)
 
 
