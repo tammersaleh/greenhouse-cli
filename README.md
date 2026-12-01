@@ -112,7 +112,7 @@ The command refuses before writing when it cannot do the whole job:
 
 For the last two the hint carries the form's link to finish in the browser.
 
-The POST is sent once and never retried, because a replay could create a second scorecard. If the result cannot be established the command exits 1 with `write_outcome_unknown`. Check `greenhouse application scorecards <app>` before running it again.
+The POST is sent once and never retried, because a replay could create a second scorecard. If the result cannot be established the command exits 1 with `write_outcome_unknown`. Check `greenhouse application scorecards <app>` before running it again. The same goes for a gateway, throttling, or network error on the POST, whose hint says so.
 
 ### Tracking links
 

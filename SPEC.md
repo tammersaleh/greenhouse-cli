@@ -323,7 +323,7 @@ There is no list command. Greenhouse Recruiting has no page or endpoint that lis
 
 Submits the session user's scorecard for one interview: an overall rating and the notes, the form behind `scorecard_url` on `application interviews` rows. Exactly one application id. It does not edit an existing scorecard, rate attributes, answer scorecard questions, or fill the private and public notes boxes. A form that needs any of those is refused.
 
-`--interview` is the `interview_id` from `application interviews`. `--rating` takes the five names above. `mixed` is the UI's "Mixed", which the form calls `neutral`. `neutral` is accepted as an alias of `mixed` and `definitely_not` as an alias of `strong_no`. The row always emits the canonical name. `--notes-file` is a path, or `-` for stdin. The whole file is read, trailing line breaks are dropped, and the rest is sent verbatim. Notes that are empty or only whitespace are rejected.
+`--interview` is the `interview_id` from `application interviews`. `--rating` takes the five names above. `mixed` is the UI's "Mixed", which the form calls `neutral`. `neutral` is accepted as an alias of `mixed` and `definitely_not` as an alias of `strong_no`. The row always emits the canonical name. `--notes-file` is a path, or `-` for stdin. The whole file is read, trailing line breaks are dropped, and the rest is sent verbatim. Notes that are empty, only whitespace, or not valid UTF-8 are rejected.
 
 All local input is read and validated before any request (`invalid_flags`, `invalid_application_id`, no trailer): the rating, the interview id, and the notes.
 
@@ -368,7 +368,7 @@ The `POST` is never replayed. This is a named exception to the `review feedback`
 How the result is decided:
 
 - The session user's entry on the interview carries a `scorecard.id`, and that scorecard in `.../redesign/scorecards` has the requested `candidate_rating_id`: success, whatever the `POST` answered.
-- The `POST` failed (a non-2xx, a transport error, or a 2xx whose JSON body has `status: "error"`) and the entry has no scorecard: the `POST`'s own error. A 2xx with `status: "error"` is `scorecard_rejected`.
+- The `POST` failed (a non-2xx, a transport error, or a 2xx whose JSON body has `status: "error"`) and the entry has no scorecard: the `POST`'s own error. A 2xx with `status: "error"` is `scorecard_rejected`. Only a `4xx`, a `403`, or `status: "error"` proves the form rejected the request. For any other failure (a `5xx`, a `429`, a challenge, a transport error) the code is kept but the hint is replaced with `greenhouse application scorecards <app>` and a warning not to resubmit before checking, because the outcome read runs at once and a create that lands late would be doubled by a rerun.
 - Anything else is `write_outcome_unknown` (exit 1): a 2xx with no scorecard afterward, a scorecard with a different rating or missing from `.../redesign/scorecards`, an interview or interviewer entry that disappeared, or an outcome read that failed.
 
 Two failures skip the outcome read because the `POST` never reached the form: a failure while fetching the CSRF token, and `not_authed` on the `POST` itself. Both keep their own code.
@@ -383,7 +383,7 @@ Error codes and hints:
 
 | Code | Meaning | Hint |
 |---|---|---|
-| `invalid_flags` | Unknown `--rating`, non-numeric `--interview`, unreadable `--notes-file`, empty notes | The accepted values, or the fix |
+| `invalid_flags` | Unknown `--rating`, non-numeric `--interview`, unreadable `--notes-file`, empty or non-UTF-8 notes | The accepted values, or the fix |
 | `invalid_application_id` | `<app>` is not a positive integer | As on every `application` command |
 | `application_not_found` | The resolver did not answer for `<app>` | `greenhouse candidate list --job <id>` |
 | `interview_not_found` | No interview with that id on the application | `greenhouse application interviews <app>` |
@@ -394,7 +394,7 @@ Error codes and hints:
 | `scorecard_rejected` | The server answered 2xx with `status: "error"` and no scorecard was created | Submit in the browser at the `scorecard_url` |
 | `write_outcome_unknown` | The result could not be established | `greenhouse application scorecards <app>`, and never rerun before checking |
 | `parse_error` | The page or a payload is not the shape read during discovery | Rerun with `--trace` |
-| `http_error`, `not_found`, `forbidden`, `not_authed`, `rate_limited`, `network_error`, `timeout` | Transport, as everywhere | As everywhere |
+| `http_error`, `not_found`, `forbidden`, `not_authed`, `rate_limited`, `network_error`, `timeout` | Transport, as everywhere | As everywhere before the `POST`. After it, see "How the result is decided" |
 
 Every refusal is fatal: the error on stderr, a trailer carrying `error`, exit 1.
 

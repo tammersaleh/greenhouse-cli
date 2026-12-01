@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tammersaleh/greenhouse-cli/v2/internal/api"
 	"github.com/tammersaleh/greenhouse-cli/v2/internal/greenhouse"
@@ -174,7 +175,7 @@ func (c *ScorecardSubmitCmd) Run(cli *CLI) error {
 	}
 	switch {
 	case sc == nil && !accepted:
-		return fail(postErr)
+		return fail(t.postFailed(cli, postErr))
 	case sc == nil:
 		return fail(t.outcomeUnknown(req.Path, "The scorecard POST was answered 2xx but no scorecard of yours is on the interview"))
 	case sc.CandidateRatingID == nil || *sc.CandidateRatingID != ratingID:
@@ -203,6 +204,9 @@ func (c *ScorecardSubmitCmd) readNotes(cli *CLI) (string, error) {
 	}
 	if err != nil {
 		return "", InvalidFlags("cannot read --notes-file: "+err.Error(), "Pass --notes-file a readable file, or - to read the notes from stdin.")
+	}
+	if !utf8.Valid(raw) {
+		return "", InvalidFlags("the notes are not valid UTF-8", "Save the notes as UTF-8 text. Sending them as they are would replace the invalid bytes.")
 	}
 	notes := strings.TrimRight(string(raw), "\r\n")
 	if strings.TrimSpace(notes) == "" {
@@ -348,6 +352,23 @@ func classifySubmitPost(t submitTarget, endpoint, formURL string, raw json.RawMe
 		}
 	}
 	return true, nil
+}
+
+// postFailed is the error of a POST that failed with no scorecard on the
+// interview afterward. The code is the POST's own. Unless the answer proves
+// the form rejected the request (a 4xx, a 403, status error), the hint is
+// replaced: the generic ones say to rerun, and a create that may still be
+// committing must be checked first.
+func (t submitTarget) postFailed(cli *CLI, postErr error) error {
+	var oe *output.Error
+	var fe *api.ForbiddenError
+	var he *api.HTTPError
+	if errors.As(postErr, &oe) || errors.As(postErr, &fe) || (errors.As(postErr, &he) && he.Status >= 400 && he.Status < 500) {
+		return postErr
+	}
+	oErr := cli.ClassifyError(postErr)
+	oErr.Hint = fmt.Sprintf("The POST was sent once and no scorecard of yours is on the interview. Run 'greenhouse application scorecards %d' again before resubmitting: the POST is a create, and one that landed late would be doubled.", t.app)
+	return oErr
 }
 
 func (t submitTarget) interviewNotFound() *output.Error {

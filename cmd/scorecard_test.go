@@ -214,6 +214,7 @@ func TestScorecardSubmitLocalInputValidatedBeforeNetwork(t *testing.T) {
 		{"empty notes file", "", []string{"2001", "--interview", "4001", "--rating", "yes", "--notes-file", notesFile(t, "")}, "invalid_flags", "notes"},
 		{"whitespace notes file", "", []string{"2001", "--interview", "4001", "--rating", "yes", "--notes-file", notesFile(t, " \n\t\n")}, "invalid_flags", "notes"},
 		{"empty stdin", "", []string{"2001", "--interview", "4001", "--rating", "yes", "--notes-file", "-"}, "invalid_flags", "notes"},
+		{"notes are not UTF-8", "caf\xe9 notes", []string{"2001", "--interview", "4001", "--rating", "yes", "--notes-file", "-"}, "invalid_flags", "UTF-8"},
 		{"whitespace stdin", "\n\n", []string{"2001", "--interview", "4001", "--rating", "yes", "--notes-file", "-"}, "invalid_flags", "notes"},
 	}
 	for _, tt := range tests {
@@ -500,8 +501,15 @@ func TestScorecardSubmitPostFailures(t *testing.T) {
 		hint       string
 	}{
 		// Failed POST, no scorecard afterward: the POST's own error.
-		{"503 and nothing landed", statusResp(503), notLanded, nil, output.ExitGeneral, "http_error", ""},
-		{"429 and nothing landed", statusResp(429), notLanded, nil, output.ExitRateLimit, "rate_limited", ""},
+		// An answer that does not prove the form rejected the request keeps its
+		// code, but the hint must send the caller to check, never to rerun.
+		{"503 and nothing landed", statusResp(503), notLanded, nil, output.ExitGeneral, "http_error", "greenhouse application scorecards 2001"},
+		{"429 and nothing landed", statusResp(429), notLanded, nil, output.ExitRateLimit, "rate_limited", "greenhouse application scorecards 2001"},
+		{"cloudflare challenge and nothing landed", challengeResp, notLanded, nil, output.ExitRateLimit, "rate_limited", "greenhouse application scorecards 2001"},
+		{"retry later body and nothing landed", retryLaterResp, notLanded, nil, output.ExitRateLimit, "rate_limited", "greenhouse application scorecards 2001"},
+		{"dropped connection and nothing landed", dropConnection, notLanded, nil, output.ExitNetwork, "network_error", "greenhouse application scorecards 2001"},
+		{"dropped connection but it landed", dropConnection, landed, jsonResp(200, submitStored(3, submitNotes)), 0, "", ""},
+		{"cloudflare challenge but it landed", challengeResp, landed, jsonResp(200, submitStored(3, submitNotes)), 0, "", ""},
 		{"422 and nothing landed", jsonResp(422, `{"error":"`+submitNotes[:20]+` is invalid"}`), notLanded, nil, output.ExitGeneral, "http_error", ""},
 		{"404 and nothing landed", statusResp(404), notLanded, nil, output.ExitGeneral, "http_error", ""},
 		{"403 and nothing landed", statusResp(403), notLanded, nil, output.ExitGeneral, "forbidden", ""},
@@ -551,11 +559,45 @@ func TestScorecardSubmitPostFailures(t *testing.T) {
 			if !strings.Contains(oErr.Hint, tt.hint) {
 				t.Errorf("hint %q should mention %q", oErr.Hint, tt.hint)
 			}
+			// No hint on a sent create may tell the caller to simply rerun.
+			if strings.Contains(strings.ToLower(oErr.Hint), "and rerun") {
+				t.Errorf("hint tells the caller to rerun a create: %q", oErr.Hint)
+			}
 			// Neither the notes nor the server's echo of them reach the error.
 			if strings.Contains(oErr.Detail+oErr.Hint, submitNotes[:12]) {
 				t.Errorf("error quotes the notes: %+v", oErr)
 			}
 		})
+	}
+}
+
+func challengeResp(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	fmt.Fprint(w, "<html><head><title>Just a moment...</title></head></html>")
+}
+
+func retryLaterResp(w http.ResponseWriter, r *http.Request) {
+	fmt.Fprint(w, "Retry later\n")
+}
+
+// The interview's own stage is the one re-read, wherever it sits in the
+// stage list.
+func TestScorecardSubmitTargetInALaterStage(t *testing.T) {
+	f := submitSetup(t, landedScenario(3))
+	f.handle(submitStagesPath, jsonResp(200, `{"applicationStages":[
+{"id":5002,"hpis_id":7002,"name":"Phone Screen","order":1,"tasks":[],"stage_interviews_path":"`+submitOtherStagePath+`"},
+{"id":5001,"hpis_id":7001,"name":"Onsite","is_current_stage":true,"order":2,"tasks":[],"stage_interviews_path":"`+submitStagePath+`"}]}`))
+	rows, _, err := run(t, f, "", submitArgs(t, "yes")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0]["scorecard_id"] != float64(8001) {
+		t.Fatalf("rows %v", rows)
+	}
+	// First read, re-read before the POST, outcome read: all on stage 5001.
+	if f.count(submitStagePath) != 3 || f.count(submitOtherStagePath) != 1 {
+		t.Fatalf("requests %v", methodsOf(f.seen()))
 	}
 }
 
@@ -588,7 +630,7 @@ func TestScorecardSubmitLeaksNothingFromThePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sidebar := []string{"555 0100", "alice.adams@example.com", "Example Street", "person_attachments", "alice-adams-resume", "X-Amz-Signature", "Example Corp", "Systems design", "page-csrf-token"}
+	sidebar := []string{"555 0100", "alice.adams@example.com", "Example Street", "person_attachments", "alice-adams-resume", "X-Amz-Signature", "Example Corp", "Systems design", "page-csrf-token", "Alice Adams", "alice@example.com"}
 	for _, leak := range sidebar {
 		if !strings.Contains(html.UnescapeString(string(page)), leak) {
 			t.Fatalf("the fixture should carry %q", leak)

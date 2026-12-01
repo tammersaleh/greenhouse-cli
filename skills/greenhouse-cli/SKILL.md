@@ -154,6 +154,10 @@ never rerun the command after it. Run `greenhouse application scorecards
 <app>`, look for a row with `is_mine: true` on that interview, and tell
 Tammer what is there. Rerun only when he says so.
 
+The same holds for any other error whose hint names `application
+scorecards` (`http_error`, `rate_limited`, `network_error` after the POST
+was sent): check first, never rerun blind.
+
 On success the row's `rating`, `notes`, and `submitted_at` are what the
 server stored. Confirm with `application scorecards`.
 
