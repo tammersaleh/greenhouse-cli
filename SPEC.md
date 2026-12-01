@@ -4,7 +4,7 @@ A non-interactive CLI for Greenhouse Recruiting, built in Go. Read-only except f
 
 ## Design Principles
 
-- Read-only except for the write commands listed here, each a recorded decision. Today that list is `review feedback` and `tracking-link create`. Advance, reject, skip, and notes endpoints exist in the web app; adding one is a decision recorded here first, never a flag added in passing.
+- Read-only except for the write commands listed here, each a recorded decision. Today that list is `review feedback`, `tracking-link create`, and `scorecard submit`. Advance, reject, skip, and notes endpoints exist in the web app; adding one is a decision recorded here first, never a flag added in passing.
 - Agent-first. JSONL output, no interactive prompts, deterministic.
 - Thin wrapper. One server page per call by default; `--all` walks pages. The caller controls data volume.
 - Resource-verb pattern: `greenhouse <resource> <verb> [flags]`, consistent with `gh`, `kubectl`, `slack`, `lattice`.
@@ -93,6 +93,8 @@ Redirects are never followed. A `302` whose `Location` path (parsed as a URL; tr
 Retries with exponential backoff, `Retry-After` honored: `429`, `502`/`503`/`504`, an HTML body that positively identifies a Cloudflare challenge ("Just a moment..."), and a 2xx whose entire body is `Retry later` (the origin's own throttle answer, seen live 2026-10-15). Any other HTML from a JSON endpoint is `parse_error`. Exhausting the retry budget on `429`, a Cloudflare challenge, or a `Retry later` body is `rate_limited` (exit 3); exhausting it on `502`/`503`/`504` is `http_error` (exit 1).
 
 A `POST` follows the same retry policy, but before every attempt after the first the command runs an idempotency check against the server; when the check shows the write landed, the retry loop stops without posting again and the command reports that result. A non-2xx answer to a `POST` that is not auth, forbidden, not-found, or retryable is `http_error` whose `detail` carries a sanitized excerpt of the body: the JSON `error` or `message` field when the body is JSON, the text when it is plain text, nothing when it is HTML, capped at 200 bytes on a rune boundary. The excerpt is the server's own words and may quote the request; `GET` errors carry no excerpt.
+
+`scorecard submit` is the one exception to both rules. Its `POST` is sent once and never retried, and its errors carry no body excerpt, because the excerpt could quote the notes. See the command.
 
 ### Application resolution
 
@@ -275,7 +277,7 @@ Error codes: `invalid_job_post_id`, `job_post_not_found`, `forbidden`, `not_auth
 
 ### Write commands
 
-The CLI is read-only except for the commands in this section. Each exists because of a Decisions entry below. None advances, rejects, skips, or moves an application. Today the list is `review feedback` and `tracking-link create`.
+The CLI is read-only except for the commands in this section. Each exists because of a Decisions entry below. None advances, rejects, skips, or moves an application. Today the list is `review feedback`, `tracking-link create`, and `scorecard submit`.
 
 ### `review feedback <app> --rating strong_no|no|yes|strong_yes [--notes TEXT]`
 
@@ -316,6 +318,95 @@ One row:
 Error codes: `invalid_flags`, `invalid_job_post_id`, `job_post_not_found`, `source_not_found`, `identity_unavailable`, `forbidden`, `not_authed`, `parse_error`, `http_error`, `write_outcome_unknown`. A failure while fetching the CSRF token keeps its own code.
 
 There is no list command. Greenhouse Recruiting has no page or endpoint that lists existing tracking links (the job post page, the job's Sourcing tab, and the job board page only offer the create modal; Greenhouse's own doc says a lost link must be regenerated). Harvest v3 `GET /v3/tracking_links` lists them but needs an API credential this user cannot mint. Because the endpoint is idempotent, rerunning `tracking-link create` with the same post, source, and credit recovers the existing link.
+
+### `scorecard submit <app> --interview <interview_id> --rating strong_no|no|mixed|yes|strong_yes --notes-file PATH`
+
+Submits the session user's scorecard for one interview: an overall rating and the notes, the form behind `scorecard_url` on `application interviews` rows. Exactly one application id. It does not edit an existing scorecard, rate attributes, answer scorecard questions, or fill the private and public notes boxes. A form that needs any of those is refused.
+
+`--interview` is the `interview_id` from `application interviews`. `--rating` takes the five names above. `mixed` is the UI's "Mixed", which the form calls `neutral`. `neutral` is accepted as an alias of `mixed` and `definitely_not` as an alias of `strong_no`. The row always emits the canonical name. `--notes-file` is a path, or `-` for stdin. The whole file is read, trailing line breaks are dropped, and the rest is sent verbatim. Notes that are empty or only whitespace are rejected.
+
+All local input is read and validated before any request (`invalid_flags`, `invalid_application_id`, no trailer): the rating, the interview id, and the notes.
+
+Sources, in order:
+
+1. The resolver, `GET .../redesign/stages`, and each stage's `GET <stage_interviews_path>`, as `application interviews` reads them. The interview whose `id` equals `--interview` is the target. None is `interview_not_found`. A target with a null `interview_kit_id` is `scorecard_needs_fields`: there is no form the CLI can reach.
+2. `GET /guides/<interview_kit_id>/people/<person>?application_id=<app>` (HTML), props of `InterviewKitsShow.InterviewKitPage`. Only four keys are decoded: `scorecard`, `ratings`, `currentUser`, and `lastAutosave`. The props also carry the candidate's phone, email, address, and attachment URLs under `sidebar`. Nothing else on the page is decoded, and nothing from it reaches output, errors, or traces. The session user is `currentUser.id`, so the command works under `GREENHOUSE_COOKIE`. A page without the component, without `scorecard`, `ratings`, or a numeric `currentUser.id`, is `parse_error`.
+3. Refusals, checked in this order with no further request:
+   - `not_interviewer`: the session user is not in the target's `interviewers[]`.
+   - `scorecard_exists`: the session user's interviewer entry already has a `scorecard`.
+   - `scorecard_needs_fields`: `scorecard.scorecardQuestionAnswers[]` holds a question whose `scorecardQuestion.answerType` is not `instruction`, or an attribute in `scorecard.candidateAttributesByType[].attributes[]` has `require_note`.
+   - `scorecard_draft_exists`: `lastAutosave` is set (anything but absent, null, `""`, or `false`), or the form already holds a value: `candidateRatingId`, `notes`, `privateNotes`, `publicNotes`, or any attribute's `candidate_attribute_rating_id` or `note`. Question answers need no separate check, because a form with an answerable question is already refused.
+   - `parse_error`: `scorecard.submitPath` is not exactly `/guides/<kit>/people/<person>/scorecards?application_id=<app>` for the ids in hand (the edit page serves `/scorecards/<id>` there), the page's `ratings` map lacks the chosen key or maps it to null, an attribute has neither `id` nor `hiring_plan_candidate_attribute_id`, two attributes share a key, or `scorecard.interviewedAt` is a string that does not start with a `YYYY-MM-DD` date.
+4. `GET <stage_interviews_path>` of the target's stage again, immediately before the write, with the same `interview_not_found`, `not_interviewer`, and `scorecard_exists` checks.
+5. `GET /dashboard` for the CSRF token (once per client).
+6. `POST <submitPath>` once, with the JSON headers and `X-CSRF-Token`, body:
+
+```json
+{
+  "draft": "false",
+  "scorecard": {
+    "interviewer_id": 4321709006,
+    "interviewed_at": "2026-11-30",
+    "notes": "...", "notes_with_tags": "...",
+    "private_notes": null, "private_notes_with_tags": null,
+    "public_notes": null, "public_notes_with_tags": null,
+    "candidate_rating_id": 3,
+    "scorecard_question_answers_attributes": {},
+    "scorecard_candidate_attributes_attributes": {
+      "9010103006": {"id": null, "hiring_plan_candidate_attribute_id": 9010103006, "candidate_attribute_rating_id": null, "note": ""}
+    }
+  }
+}
+```
+
+`interviewer_id` is `currentUser.id`. `candidate_rating_id` comes from the page's `ratings` map (`{strong_no:1, no:2, neutral:5, yes:3, strong_yes:4, no_decision:null}` on 2026-11-30), never from a table in the CLI. `notes_with_tags` equals `notes`. Every attribute on the form is sent unrated, as the form sends it, keyed by its `id` when that is not null and by its `hiring_plan_candidate_attribute_id` otherwise. `interviewed_at` is the date part of `scorecard.interviewedAt` as written, with no timezone conversion. When `interviewedAt` is null the CLI sends today's local date, as the bundle does.
+
+7. The outcome, read with `GET`s only (these retry as usual): the target's `<stage_interviews_path>` again, then `.../redesign/scorecards` when the session user's interviewer entry now carries a `scorecard.id`.
+
+The `POST` is never replayed. This is a named exception to the `review feedback` retry contract. The endpoint is a create with no verified update semantics, so a replay after a lost response could add a second scorecard. A `429`, a `5xx`, a Cloudflare challenge, or a `Retry later` body ends the `POST` after one attempt.
+
+How the result is decided:
+
+- The session user's entry on the interview carries a `scorecard.id`, and that scorecard in `.../redesign/scorecards` has the requested `candidate_rating_id`: success, whatever the `POST` answered.
+- The `POST` failed (a non-2xx, a transport error, or a 2xx whose JSON body has `status: "error"`) and the entry has no scorecard: the `POST`'s own error. A 2xx with `status: "error"` is `scorecard_rejected`.
+- Anything else is `write_outcome_unknown` (exit 1): a 2xx with no scorecard afterward, a scorecard with a different rating or missing from `.../redesign/scorecards`, an interview or interviewer entry that disappeared, or an outcome read that failed.
+
+Two failures skip the outcome read because the `POST` never reached the form: a failure while fetching the CSRF token, and `not_authed` on the `POST` itself. Both keep their own code.
+
+One row:
+
+`input`, `application_id`, `person_id`, `interview_id`, `scorecard_id`, `rating` (the stored `candidate_rating_id` mapped back to the CLI name through the page's `ratings` map), `notes` (the plain text of what the server stored, `BodyText` of the scorecard's `notes`, not the request's), `submitted_at` (the scorecard's `updated_at`).
+
+The notes and the request body never appear in `--trace` output or in an error's `detail`. An `http_error` from this `POST` carries the status and endpoint only.
+
+Error codes and hints:
+
+| Code | Meaning | Hint |
+|---|---|---|
+| `invalid_flags` | Unknown `--rating`, non-numeric `--interview`, unreadable `--notes-file`, empty notes | The accepted values, or the fix |
+| `invalid_application_id` | `<app>` is not a positive integer | As on every `application` command |
+| `application_not_found` | The resolver did not answer for `<app>` | `greenhouse candidate list --job <id>` |
+| `interview_not_found` | No interview with that id on the application | `greenhouse application interviews <app>` |
+| `not_interviewer` | The session user is not an interviewer on it | `greenhouse application interviews <app>` |
+| `scorecard_exists` | The session user already has a scorecard on it | `greenhouse application scorecards <app>` |
+| `scorecard_needs_fields` | The form needs a question answered or an attribute note, or the interview has no kit | Submit in the browser at the `scorecard_url` (the candidate profile `url` when there is no kit) |
+| `scorecard_draft_exists` | The form holds an autosaved draft or a value | Finish or clear the draft in the browser at the `scorecard_url` |
+| `scorecard_rejected` | The server answered 2xx with `status: "error"` and no scorecard was created | Submit in the browser at the `scorecard_url` |
+| `write_outcome_unknown` | The result could not be established | `greenhouse application scorecards <app>`, and never rerun before checking |
+| `parse_error` | The page or a payload is not the shape read during discovery | Rerun with `--trace` |
+| `http_error`, `not_found`, `forbidden`, `not_authed`, `rate_limited`, `network_error`, `timeout` | Transport, as everywhere | As everywhere |
+
+Every refusal is fatal: the error on stderr, a trailer carrying `error`, exit 1.
+
+Not verified live. Everything about the `POST` was read from the JS bundle (`3009-456cd83898ef526f.js`) on 2026-11-30, and no `POST` has been made:
+
+- That the server accepts `Content-Type: application/json` with `X-CSRF-Token` on this path.
+- The response shape. The bundle treats a 2xx whose `status` is `error` as a failure and otherwise navigates to `goto`. The CLI reads only `status`.
+- The read-side name for rating id 5. The form says `neutral`, the 2026-10-15 decision says `overall_recommendation` reads `mixed`. The CLI compares ids, not names, so either works.
+- Draft records. A scorecard's edit page read `isDraft: true` with a `lastAutosave` after submission and named a second scorecard id. Whether a submit leaves a draft record, and what `lastAutosave` holds on an untouched form, is unknown. A value other than null, `""`, or `false` on an untouched form would make every run `scorecard_draft_exists`.
+- The `interviewed_at` format the server accepts, and the null `interviewedAt` case.
+- How plain-text line breaks in `notes` render in the stored scorecard.
+- The `scorecardQuestionAnswers[]` element shape. No job with scorecard questions has been read, so an element without `scorecardQuestion.answerType` counts as answerable and is refused.
 
 ## Decisions
 
@@ -366,5 +457,6 @@ There is no list command. Greenhouse Recruiting has no page or endpoint that lis
 - 2026-11-04 Second write command: `tracking-link create`. The web app's `POST /sourcing/tracking_links` is idempotent per `(post, user_id, source_id)` (verified with three identical posts), so the write pattern's idempotency check is the replay itself and `write_outcome_unknown` is recoverable by rerunning the command. No `list`: the web app has none and Harvest v3 needs a credential the user cannot get. `tracking-link` is its own resource (not nested under `job post`) because a link is addressed by job post id alone and a future read command would sit beside it.
 - 2026-11-04 `tracking-link create` emits the server's short URL as `url`. It is the deliverable, so the Privacy rule gains a named exception rather than a renamed field (`link`) that dodges `StripPaths`.
 - 2026-11-30 `application interviews` rows carry `interview_kit_id` and `scorecard_url`. Nothing else links to the scorecard form, and the web URL's guide id is the kit id (verified live on one stage: `view_interview_kit_path` is `/guides/<interview_kit_id>/people/<person>?application_id=<app>` and `new_scorecard_path` is the same with `#scorecard`). The URL is CLI-built like `url`, row-level because the form is one per interview, and emitted regardless of `needs_scorecard`. The Privacy rule names it as the second URL field. No write: submitting a scorecard is not a command.
+- 2026-11-30 Third write command: `scorecard submit`, approved by Tammer before any live capture of the request. It is its own resource because a scorecard is addressed by application and interview, and a future edit command would sit beside it. The `POST` is sent once and never replayed, a named exception to the 2026-10-14 retry decision: the endpoint is a create with no verified update semantics, so the outcome is established with `GET`s and anything unclear is `write_outcome_unknown`. Success requires the landed scorecard to carry the requested rating. The command refuses on any sign of a draft and on any form that needs more than a rating and notes. Local input is read before the first request and the interview is re-read last before the write. The session user comes from the page's `currentUser.id`, not the credentials file. This supersedes "submitting a scorecard is not a command" in the entry above.
 - 2026-11-04 `--credit` defaults to nobody (the UI default); `me` resolves through `sessionUserID()` and is an error under `GREENHOUSE_COOKIE` rather than a silent `0`. `--source` is id-only: names repeat across groups, and `tracking-link sources` is the lookup.
 - 2026-11-04 `job posts` exists because nothing else exposes job post ids. `first_published_at` keeps the page's `MM/DD/YYYY` with an `_iso` sibling, following `applied_at`.
