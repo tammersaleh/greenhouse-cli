@@ -236,6 +236,7 @@ type StageInterview struct {
 	TakeHomeTest              bool           `json:"take_home_test"`
 	Status                    string         `json:"status"`
 	ScorecardOnly             bool           `json:"scorecard_only"`
+	InterviewKitID            *int64         `json:"interview_kit_id"`
 	Interviewers              []struct {
 		DisplayName    string `json:"display_name"`
 		UserID         int64  `json:"user_id"`
@@ -555,10 +556,15 @@ type InterviewRow struct {
 	TakeHomeTest       bool             `json:"take_home_test"`
 	ScorecardOnly      bool             `json:"scorecard_only"`
 	Priority           int              `json:"priority"`
+	InterviewKitID     *int64           `json:"interview_kit_id"`
+	// ScorecardURL is the interview's scorecard form, built by the CLI
+	// (PageURL.Scorecard) from --api-url and the ids, never copied from
+	// new_scorecard_path. Null without a kit id.
+	ScorecardURL *string `json:"scorecard_url"`
 }
 
 // NewInterviewRows maps one stage's interviews to rows, in server order.
-func NewInterviewRows(input string, appID int64, stage ApplicationStage, ivs []StageInterview) []InterviewRow {
+func NewInterviewRows(input string, appID, personID int64, stage ApplicationStage, ivs []StageInterview, pages PageURL) []InterviewRow {
 	rows := make([]InterviewRow, 0, len(ivs))
 	for _, iv := range ivs {
 		row := InterviewRow{
@@ -567,6 +573,11 @@ func NewInterviewRows(input string, appID int64, stage ApplicationStage, ivs []S
 			ScheduledAt: iv.StartsAt, EndsAt: iv.EndsAt, Location: iv.Location, VideoProvider: iv.VideoConferencingProvider.key(),
 			Interviewers: make([]InterviewerRow, 0, len(iv.Interviewers)),
 			TakeHomeTest: iv.TakeHomeTest, ScorecardOnly: iv.ScorecardOnly, Priority: iv.Priority,
+			InterviewKitID: iv.InterviewKitID,
+		}
+		if iv.InterviewKitID != nil {
+			u := pages.Scorecard(*iv.InterviewKitID, personID, appID)
+			row.ScorecardURL = &u
 		}
 		for _, p := range iv.Interviewers {
 			ir := InterviewerRow{Name: p.DisplayName, UserID: p.UserID, NeedsScorecard: p.NeedsScorecard}

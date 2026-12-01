@@ -65,7 +65,7 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 | Review queue | `greenhouse review list --job 4563558006 [--stage application_review\|hiring_manager_review]` | `job_id`, `review_type`, `application_id`, `person_id`, `position`, `total`, `url` |
 | Candidate and application detail | `greenhouse application get <app>...` | `input`, `application_id`, `person_id`, `job_id`, `job_name`, `job_location`, `applied_at`, `applied_at_iso`, `name`, `first_name`, `last_name`, `preferred_name`, `pronouns`, `emails`, `phones`, `addresses`, `location`, `company`, `title`, `employment`, `education`, `websites`, `source`, `is_referral`, `is_internal`, `is_agency`, `is_private`, `tags`, `followed`, `current_stage`, `current_stage_id`, `has_resume`, `custom_fields`, `questions` (`[{question, answer, answer_text, private}]`, the job post application answers such as relocation and work authorization; `[]` when not sent), `url` |
 | Stage history | `greenhouse application stages <app>...` | `input`, `application_id`, `stage_id`, `interview_stage_id`, `stage`, `order`, `is_current`, `app_reviewable`, `entered_at`, `exited_at`, `days_in_stage`, `task_count`, `tasks` (`[{type, status, name, action_time}]`) |
-| Interviews, scheduled or not | `greenhouse application interviews <app>...` | `input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview`, `interview_id`, `interview_step_id`, `status`, `scheduled_at`, `ends_at`, `location`, `video_provider`, `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]`), `scorecard_submitted`, `take_home_test`, `scorecard_only`, `priority` |
+| Interviews, scheduled or not | `greenhouse application interviews <app>...` | `input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview`, `interview_id`, `interview_step_id`, `status`, `scheduled_at`, `ends_at`, `location`, `video_provider`, `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]`), `scorecard_submitted`, `take_home_test`, `scorecard_only`, `priority`, `interview_kit_id`, `scorecard_url` |
 | Submitted scorecards | `greenhouse application scorecards <app>...` | `input`, `application_id`, `scorecard_id`, `interview`, `interviewer`, `interviewer_id`, `is_mine`, `submitted_at`, `overall_recommendation`, `edited`, `body`, `body_text`, `attributes`, `questions` |
 | Leave a review rating (writes) | `greenhouse review feedback <app> --rating strong_no\|no\|yes\|strong_yes [--notes TEXT]` | `input`, `application_id`, `person_id`, `scorecard_id`, `rating`, `notes`, `submitted_at` |
 | Tracking link sources for a job post | `greenhouse tracking-link sources <post>` | `input`, `job_post_id`, `source_id`, `name`, `group` |
@@ -165,7 +165,14 @@ the rows above are still complete for everyone else.
 
 What is scheduled: `greenhouse application interviews <app>` and filter on
 `status` and `scheduled_at`. `scheduled_at` can be null while `status` is
-`COMPLETE` for scorecard-only interviews (`scorecard_only: true`).
+`COMPLETE` for scorecard-only interviews (`scorecard_only: true`). `status`
+values seen: `TO_BE_SCHEDULED`, `SCHEDULED`, `AWAITING_FEEDBACK`,
+`COLLECT_FEEDBACK`, `COMPLETE`, `SKIPPED`.
+
+To hand Tammer the scorecard form for an interview, paste the row's
+`scorecard_url` verbatim. It is null when the interview has no kit
+(`interview_kit_id: null`), and it is present whether or not a scorecard is
+due, so check `interviewers[].needs_scorecard` for what he owes.
 
 ## Gotchas
 

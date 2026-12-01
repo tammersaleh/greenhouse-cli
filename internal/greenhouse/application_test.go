@@ -321,14 +321,17 @@ func TestNewApplicationStageRows(t *testing.T) {
 const testPhoneScreenInterviews = `[
   {"id":6001,"starts_at":"2026-09-18T10:00:00.000-07:00","ends_at":"2026-09-18T10:30:00.000-07:00","hiring_plan_id":4563558006,"hiring_plan_interview_step_id":8001,
    "location":"Zoom","video_conferencing_provider":{"key":"zoom"},"video_conferencing_join_url":"https://zoom.example.com/j/1","name":"Phone Screen","priority":1,
-   "schedule_path":"/s","view_interview_kit_path":"/k","take_home_test":false,"status":"COMPLETE","scorecard_only":false,
+   "schedule_path":"/s","interview_kit_id":7001,"view_interview_kit_path":"/guides/7001/people/1001?application_id=2001","new_scorecard_path":"/guides/7001/people/1001?application_id=2001#scorecard",
+   "take_home_test":false,"status":"COMPLETE","scorecard_only":false,
    "interviewers":[
      {"id":1,"display_name":"Carol Chen","user_id":9001,"interview_id":6001,"needs_scorecard":false,"scorecard_view_path":"/v",
       "scorecard":{"id":5001,"notes":"<p>x</p>","overall_recommendation":"yes","view_path":"/scorecards/5001"}},
      {"id":2,"display_name":"Bob Brown","user_id":9002,"interview_id":6001,"needs_scorecard":true,"scorecard":null}
    ]},
   {"id":null,"starts_at":null,"ends_at":null,"hiring_plan_id":null,"hiring_plan_interview_step_id":8002,"location":null,"video_conferencing_provider":null,"video_conferencing_join_url":null,
-   "name":"Hiring Manager Screen","priority":2,"take_home_test":false,"status":"TO_BE_SCHEDULED","scorecard_only":false,"interviewers":[]}
+   "name":"Hiring Manager Screen","priority":2,"interview_kit_id":null,"take_home_test":false,"status":"TO_BE_SCHEDULED","scorecard_only":false,"interviewers":[]},
+  {"id":6003,"starts_at":null,"ends_at":null,"hiring_plan_interview_step_id":8003,"location":null,"video_conferencing_provider":null,
+   "name":"Onsite","priority":3,"interview_kit_id":7003,"view_interview_kit_path":"/guides/7003/people/1001?application_id=2001","take_home_test":false,"status":"SKIPPED","scorecard_only":false,"interviewers":[]}
 ]`
 
 func TestNewInterviewRows(t *testing.T) {
@@ -337,15 +340,16 @@ func TestNewInterviewRows(t *testing.T) {
 	if err := json.Unmarshal([]byte(testPhoneScreenInterviews), &ivs); err != nil {
 		t.Fatal(err)
 	}
-	rows := NewInterviewRows("2001", 2001, stage, ivs)
-	if len(rows) != 2 {
+	rows := NewInterviewRows("2001", 2001, 1001, stage, ivs, testPageURL)
+	if len(rows) != 3 {
 		t.Fatalf("rows: %d", len(rows))
 	}
 	got := jsonOf(t, rows[0])
 	want := `{"input":"2001","application_id":2001,"stage":"Phone Screen","stage_id":3002,"interview_stage_id":7423552006,"interview":"Phone Screen","interview_id":6001,"interview_step_id":8001,"status":"COMPLETE",` +
 		`"scheduled_at":"2026-09-18T10:00:00.000-07:00","ends_at":"2026-09-18T10:30:00.000-07:00","location":"Zoom","video_provider":"zoom",` +
 		`"interviewers":[{"name":"Carol Chen","user_id":9001,"needs_scorecard":false,"scorecard_id":5001,"scorecard_submitted":true},{"name":"Bob Brown","user_id":9002,"needs_scorecard":true,"scorecard_id":null,"scorecard_submitted":false}],` +
-		`"scorecard_submitted":true,"take_home_test":false,"scorecard_only":false,"priority":1}`
+		`"scorecard_submitted":true,"take_home_test":false,"scorecard_only":false,"priority":1,` +
+		`"interview_kit_id":7001,"scorecard_url":"https://gh.example/guides/7001/people/1001?application_id=2001#scorecard"}`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -354,11 +358,12 @@ func TestNewInterviewRows(t *testing.T) {
 	if err := json.Unmarshal([]byte(`[{"name":"X","video_conferencing_provider":{"key":null},"interviewers":[]}]`), &keyless); err != nil {
 		t.Fatal(err)
 	}
-	if got := jsonOf(t, NewInterviewRows("2001", 2001, stage, keyless)[0]); !contains(got, `"video_provider":null`) {
+	if got := jsonOf(t, NewInterviewRows("2001", 2001, 1001, stage, keyless, testPageURL)[0]); !contains(got, `"video_provider":null`) {
 		t.Fatalf("keyless provider: %s", got)
 	}
 	unscheduled := jsonOf(t, rows[1])
-	for _, want := range []string{`"interview_id":null`, `"scheduled_at":null`, `"ends_at":null`, `"location":null`, `"video_provider":null`, `"interviewers":[]`, `"scorecard_submitted":false`, `"status":"TO_BE_SCHEDULED"`} {
+	for _, want := range []string{`"interview_id":null`, `"scheduled_at":null`, `"ends_at":null`, `"location":null`, `"video_provider":null`, `"interviewers":[]`, `"scorecard_submitted":false`, `"status":"TO_BE_SCHEDULED"`,
+		`"interview_kit_id":null`, `"scorecard_url":null`} {
 		if !contains(unscheduled, want) {
 			t.Errorf("unscheduled row missing %s: %s", want, unscheduled)
 		}

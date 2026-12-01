@@ -5,10 +5,10 @@ import (
 	"strings"
 )
 
-// PageURL builds the url field: a browser link to the Greenhouse page for a
-// row, from the configured host (--api-url) and numeric ids. It is the
-// single place that builds one; a url is never copied from a server
-// response (SPEC.md "Privacy").
+// PageURL builds the url and scorecard_url fields: browser links to the
+// Greenhouse page for a row, from the configured host (--api-url) and
+// numeric ids. It is the single place that builds one; neither is ever
+// copied from a server response (SPEC.md "Privacy").
 type PageURL struct {
 	base string
 }
@@ -41,4 +41,13 @@ func (p PageURL) Person(personID int64) string {
 // /plans/<job>/jobapp, the page job posts reads.
 func (p PageURL) JobPosts(jobID int64) string {
 	return p.base + "/plans/" + strconv.FormatInt(jobID, 10) + "/jobapp"
+}
+
+// Scorecard links to the scorecard form of one interview,
+// /guides/<kit>/people/<person>?application_id=<app>#scorecard. The guide
+// id in the path is the interview's interview_kit_id. The page shows the
+// form to whichever logged-in interviewer opens it.
+func (p PageURL) Scorecard(kitID, personID, appID int64) string {
+	return p.base + "/guides/" + strconv.FormatInt(kitID, 10) + "/people/" + strconv.FormatInt(personID, 10) +
+		"?application_id=" + strconv.FormatInt(appID, 10) + "#scorecard"
 }

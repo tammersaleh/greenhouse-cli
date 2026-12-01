@@ -68,10 +68,11 @@ const appActivityJSON = `{"activity_feed":[
 const appPhoneScreenInterviewsJSON = `[
   {"id":6001,"starts_at":"2026-09-18T10:00:00.000-07:00","ends_at":"2026-09-18T10:30:00.000-07:00","hiring_plan_interview_step_id":8001,"location":"Zoom",
    "video_conferencing_provider":{"key":"zoom"},"video_conferencing_join_url":"https://zoom.example.com/j/1","name":"Phone Screen","priority":1,"schedule_path":"/s",
+   "interview_kit_id":7001,"view_interview_kit_path":"/guides/7001/people/1001?application_id=2001","new_scorecard_path":"/guides/7001/people/1001?application_id=2001#scorecard",
    "take_home_test":false,"status":"COMPLETE","scorecard_only":false,
-   "interviewers":[{"id":1,"display_name":"Carol Chen","user_id":9001,"needs_scorecard":false,"scorecard":{"id":5001,"notes":"<p>x</p>","view_path":"/v"}}]},
+   "interviewers":[{"id":1,"display_name":"Carol Chen","user_id":9001,"needs_scorecard":false,"scorecard_view_path":"/scorecards/5001","scorecard_edit_path":"/scorecards/5001/edit","scorecard":{"id":5001,"notes":"<p>x</p>","view_path":"/v"}}]},
   {"id":null,"starts_at":null,"ends_at":null,"hiring_plan_interview_step_id":8002,"location":null,"video_conferencing_provider":null,"video_conferencing_join_url":null,
-   "name":"Hiring Manager Screen","priority":2,"take_home_test":false,"status":"TO_BE_SCHEDULED","scorecard_only":false,"interviewers":[]}
+   "name":"Hiring Manager Screen","priority":2,"interview_kit_id":null,"take_home_test":false,"status":"TO_BE_SCHEDULED","scorecard_only":false,"interviewers":[]}
 ]`
 
 const appReviewInterviewsJSON = `[{"id":null,"starts_at":null,"ends_at":null,"hiring_plan_interview_step_id":8000,"name":"Application Review","priority":1,"take_home_test":false,"status":"COLLECT_FEEDBACK","scorecard_only":false,"interviewers":[]}]`
@@ -577,7 +578,10 @@ func TestApplicationInterviews(t *testing.T) {
 		"interview_id": float64(6001), "interview_step_id": float64(8001), "status": "COMPLETE", "scheduled_at": "2026-09-18T10:00:00.000-07:00",
 		"ends_at": "2026-09-18T10:30:00.000-07:00", "location": "Zoom", "video_provider": "zoom", "scorecard_submitted": true,
 		"take_home_test": false, "scorecard_only": false, "priority": float64(1),
-		"interviewers": "[map[name:Carol Chen needs_scorecard:false scorecard_id:5001 scorecard_submitted:true user_id:9001]]",
+		"interviewers":     "[map[name:Carol Chen needs_scorecard:false scorecard_id:5001 scorecard_submitted:true user_id:9001]]",
+		"interview_kit_id": float64(7001),
+		// Built from --api-url and the ids, with the person id from the resolver.
+		"scorecard_url": f.srv.URL + "/guides/7001/people/1001?application_id=2001#scorecard",
 	} {
 		if fmt.Sprint(scheduled[k]) != fmt.Sprint(v) {
 			t.Errorf("%s: got %v want %v", k, scheduled[k], v)
@@ -589,6 +593,22 @@ func TestApplicationInterviews(t *testing.T) {
 	}
 	if unscheduled["scheduled_at"] != nil || unscheduled["scorecard_submitted"] != false || fmt.Sprint(unscheduled["interviewers"]) != "[]" {
 		t.Errorf("unscheduled: %v", unscheduled)
+	}
+	// A null kit id is a null scorecard_url, and so is an absent one.
+	for i, row := range rows[:3] {
+		if i == 1 {
+			continue
+		}
+		for _, k := range []string{"interview_kit_id", "scorecard_url"} {
+			if v, ok := row[k]; !ok || v != nil {
+				t.Errorf("row %d %s: %v (present %v)", i, k, v, ok)
+			}
+		}
+	}
+	// scorecard_url is the one _url key a row may carry (SPEC.md "Privacy").
+	// Its value is asserted above, so drop it and hold the rest to the rule.
+	for _, row := range rows {
+		delete(row, "scorecard_url")
 	}
 	assertNoLeak(t, rows)
 	// Stage paths are walked in server order.

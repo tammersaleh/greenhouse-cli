@@ -122,8 +122,9 @@ func (c *ApplicationInterviewsCmd) Run(cli *CLI) error {
 			return infoResult{}, err
 		}
 		var rows []any
+		pages := cli.PageURL()
 		for _, st := range stages {
-			rows = append(rows, rowsOf(greenhouse.NewInterviewRows(in, app, st.Stage, st.Interviews))...)
+			rows = append(rows, rowsOf(greenhouse.NewInterviewRows(in, app, person, st.Stage, st.Interviews, pages))...)
 		}
 		return infoResult{rows: rows}, nil
 	})
