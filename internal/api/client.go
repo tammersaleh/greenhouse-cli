@@ -197,7 +197,21 @@ func (c *Client) PostJSON(ctx context.Context, path string, body any, out any, b
 	if err != nil {
 		return &NotSentError{Err: fmt.Errorf("encoding request body: %w", err)}
 	}
-	return c.post(ctx, path, "application/json", payload, out, beforeRetry)
+	return c.post(ctx, path, &postBody{contentType: "application/json", payload: payload}, out, beforeRetry)
+}
+
+// PostJSONOnce is PostJSON for a write that must never be replayed: the POST
+// is sent exactly once, whatever the answer. A status or body Get would
+// retry (429, 502/503/504, a Cloudflare challenge, "Retry later") ends the
+// call after that one attempt with the error an exhausted budget gives. The
+// HTTPError carries no Detail, because the excerpt is the server's words and
+// may quote the request. The caller establishes the outcome with GETs.
+func (c *Client) PostJSONOnce(ctx context.Context, path string, body any, out any) error {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return &NotSentError{Err: fmt.Errorf("encoding request body: %w", err)}
+	}
+	return c.post(ctx, path, &postBody{contentType: "application/json", payload: payload, once: true}, out, nil)
 }
 
 // PostForm sends form as application/x-www-form-urlencoded to path with
@@ -206,21 +220,22 @@ func (c *Client) PostJSON(ctx context.Context, path string, body any, out any, b
 // idempotent on their own, where the replay is the check. The body never
 // reaches the tracer.
 func (c *Client) PostForm(ctx context.Context, path string, form url.Values, out any) error {
-	return c.post(ctx, path, "application/x-www-form-urlencoded", []byte(form.Encode()), out, nil)
+	return c.post(ctx, path, &postBody{contentType: "application/x-www-form-urlencoded", payload: []byte(form.Encode())}, out, nil)
 }
 
 // post is the shared POST: CSRF token, request loop, status and decode.
-func (c *Client) post(ctx context.Context, path, contentType string, payload []byte, out any, beforeRetry func(context.Context) (bool, error)) error {
+func (c *Client) post(ctx context.Context, path string, body *postBody, out any, beforeRetry func(context.Context) (bool, error)) error {
 	token, err := c.csrf(ctx)
 	if err != nil {
 		return &NotSentError{Err: err}
 	}
-	resp, err := c.request(ctx, http.MethodPost, path, ModeJSON, &postBody{contentType: contentType, payload: payload, csrfToken: token}, beforeRetry)
+	body.csrfToken = token
+	resp, err := c.request(ctx, http.MethodPost, path, ModeJSON, body, beforeRetry)
 	if err != nil {
 		return err
 	}
 	if resp.Status/100 != 2 {
-		return &HTTPError{Status: resp.Status, Endpoint: endpointOf(path), Detail: sanitizeDetail(resp)}
+		return &HTTPError{Status: resp.Status, Endpoint: endpointOf(path), Detail: body.detail(resp)}
 	}
 	if out == nil {
 		return nil
@@ -258,13 +273,28 @@ type postBody struct {
 	contentType string
 	payload     []byte
 	csrfToken   string
+	// once sends the POST a single time and keeps the response body out of
+	// the error (PostJSONOnce).
+	once bool
+}
+
+// detail is the error excerpt of a failed POST: empty for a once POST.
+func (p *postBody) detail(resp *Response) string {
+	if p.once {
+		return ""
+	}
+	return sanitizeDetail(resp)
 }
 
 // request is the retry loop shared by Get and PostJSON.
 func (c *Client) request(ctx context.Context, method, path string, mode Mode, post *postBody, beforeRetry func(context.Context) (bool, error)) (*Response, error) {
 	endpoint := endpointOf(path)
 	var lastErr error
-	for attempt := 1; attempt <= c.maxAttempts; attempt++ {
+	attempts := c.maxAttempts
+	if post != nil && post.once {
+		attempts = 1
+	}
+	for attempt := 1; attempt <= attempts; attempt++ {
 		if attempt > 1 {
 			if err := c.sleep(ctx, c.retryDelay(attempt-1, lastErr)); err != nil {
 				return nil, err
@@ -318,7 +348,7 @@ func (c *Client) request(ctx context.Context, method, path string, mode Mode, po
 		case resp.Status >= 400:
 			he := &HTTPError{Status: resp.Status, Endpoint: endpoint}
 			if post != nil {
-				he.Detail = sanitizeDetail(resp)
+				he.Detail = post.detail(resp)
 			}
 			return nil, he
 		}
@@ -329,7 +359,7 @@ func (c *Client) request(ctx context.Context, method, path string, mode Mode, po
 	if errors.As(lastErr, &rs) && !rs.challenge && !rs.throttled && rs.status != http.StatusTooManyRequests {
 		return nil, &HTTPError{Status: rs.status, Endpoint: endpoint}
 	}
-	return nil, &RateLimitError{Endpoint: endpoint, Attempts: c.maxAttempts, Err: lastErr}
+	return nil, &RateLimitError{Endpoint: endpoint, Attempts: attempts, Err: lastErr}
 }
 
 // RetryableStatus reports whether Get retries status instead of returning
@@ -417,6 +447,9 @@ func isThrottled(resp *Response) bool {
 	}
 	return strings.TrimSpace(string(resp.Body)) == throttleBody
 }
+
+// EndpointOf is path without its query string, as errors name an endpoint.
+func EndpointOf(path string) string { return endpointOf(path) }
 
 func endpointOf(path string) string {
 	if i := strings.IndexByte(path, '?'); i >= 0 {

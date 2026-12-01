@@ -445,3 +445,87 @@ func TestPostFormNonJSONAndCSRFFailure(t *testing.T) {
 		t.Fatalf("got %v after %d requests, want AuthError in NotSentError with no POST", err, len(f.requests))
 	}
 }
+
+func TestPostJSONOnceNeverReplays(t *testing.T) {
+	tests := []struct {
+		name string
+		resp func(http.ResponseWriter)
+		want string
+	}{
+		{"503", status(http.StatusServiceUnavailable), "http_error"},
+		{"502", status(http.StatusBadGateway), "http_error"},
+		{"429", status(http.StatusTooManyRequests), "rate_limited"},
+		{"cloudflare challenge", htmlBody(503, "<html><title>Just a moment...</title></html>"), "rate_limited"},
+		{"retry later body", htmlBody(200, "Retry later\n"), "rate_limited"},
+		{"422", jsonStatus(http.StatusUnprocessableEntity, `{"error":"nope"}`), "http_error"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t, htmlBody(200, dashboardWithToken), tt.resp)
+			c, _ := newClient(f)
+			err := c.PostJSONOnce(context.Background(), "/x", echoBody{}, nil)
+			if got := ClassifyError(err); got.Err != tt.want {
+				t.Fatalf("got %+v, want %s", got, tt.want)
+			}
+			var notSent *NotSentError
+			if errors.As(err, &notSent) {
+				t.Fatalf("the POST was sent: %v", err)
+			}
+			posts := 0
+			for _, r := range f.requests {
+				if r.Method == http.MethodPost {
+					posts++
+				}
+			}
+			if posts != 1 || len(f.requests) != 2 {
+				t.Fatalf("want the dashboard GET and exactly one POST: %+v", f.requests)
+			}
+		})
+	}
+}
+
+func TestPostJSONOnceSuccessAndHeaders(t *testing.T) {
+	f := newFake(t, htmlBody(200, dashboardWithToken), jsonBody(`{"status":"success"}`))
+	c, _ := newClient(f)
+	var out map[string]any
+	if err := c.PostJSONOnce(context.Background(), "/x", echoBody{Rating: 3, Notes: "n"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["status"] != "success" {
+		t.Fatalf("decoded %v", out)
+	}
+	post := f.requests[1]
+	if post.Header.Get("Content-Type") != "application/json" || post.Header.Get("X-CSRF-Token") != "synthetic-csrf-token" || post.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+		t.Fatalf("headers %v", post.Header)
+	}
+	if string(post.Body) != `{"candidate_rating_id":3,"notes":"n"}` {
+		t.Fatalf("body %s", post.Body)
+	}
+}
+
+// The server's error body can quote the request, so a once POST keeps it
+// out of the error.
+func TestPostJSONOnceErrorCarriesNoBodyExcerpt(t *testing.T) {
+	for _, resp := range []func(http.ResponseWriter){
+		jsonStatus(422, `{"error":"notes Alice Adams secret is invalid"}`),
+		textStatus(400, "Alice Adams secret"),
+	} {
+		f := newFake(t, htmlBody(200, dashboardWithToken), resp)
+		c, _ := newClient(f)
+		err := c.PostJSONOnce(context.Background(), "/x", echoBody{Notes: "Alice Adams secret"}, nil)
+		var he *HTTPError
+		if !errors.As(err, &he) || he.Detail != "" || strings.Contains(err.Error(), "Alice") {
+			t.Fatalf("got %v", err)
+		}
+	}
+}
+
+func TestPostJSONOnceCSRFFailureIsNotSent(t *testing.T) {
+	f := newFake(t, htmlBody(200, "<html><head></head></html>"))
+	c, _ := newClient(f)
+	err := c.PostJSONOnce(context.Background(), "/x", echoBody{}, nil)
+	var notSent *NotSentError
+	if !errors.As(err, &notSent) || len(f.requests) != 1 {
+		t.Fatalf("got %v, requests %+v", err, f.requests)
+	}
+}
