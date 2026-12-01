@@ -107,12 +107,13 @@ The command refuses before writing when it cannot do the whole job:
 
 - `interview_not_found` and `not_interviewer` mean the interview id is wrong or you are not on it.
 - `scorecard_exists` means you already submitted one.
-- `scorecard_needs_fields` means the form has questions to answer or an attribute that requires a note, or the interview has no kit.
+- `scorecard_form_unavailable` means the interview has no kit, so there is no form to submit.
+- `scorecard_needs_fields` means the form has questions to answer or an attribute that requires a note.
 - `scorecard_draft_exists` means the form already holds an autosaved draft or a value.
 
-For the last two the hint carries the form's link to finish in the browser.
+For the last three the hint carries the link to finish in the browser.
 
-The POST is sent once and never retried, because a replay could create a second scorecard. If the result cannot be established the command exits 1 with `write_outcome_unknown`. Check `greenhouse application scorecards <app>` before running it again. The same goes for a gateway, throttling, or network error on the POST, whose hint says so.
+The POST is sent once and never retried, because a replay could create a second scorecard. If the result cannot be established the command exits 1 with `write_outcome_unknown`. That includes a gateway, throttling, or network error on the POST with no scorecard found right afterward. Check `greenhouse application scorecards <app>` before running it again.
 
 ### Tracking links
 

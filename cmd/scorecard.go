@@ -48,8 +48,10 @@ type submitTarget struct {
 // is a create with no verified update semantics, so a replay after a lost
 // response could add a second scorecard. The outcome is then read with
 // GETs. Success needs the session user's scorecard on the interview to
-// carry the requested rating. A failed POST with no scorecard is the POST's
-// own error. Anything else is write_outcome_unknown.
+// carry the requested rating. A POST the form definitively rejected, with
+// no scorecard, is the POST's own error. Anything else, including a 5xx,
+// throttling, or a transport error with no scorecard yet, is
+// write_outcome_unknown.
 func (c *ScorecardSubmitCmd) Run(cli *CLI) error {
 	rating, ok := greenhouse.ScorecardRatingName(c.Rating)
 	if !ok {
@@ -107,7 +109,7 @@ func (c *ScorecardSubmitCmd) Run(cli *CLI) error {
 		return fail(t.interviewNotFound())
 	}
 	if interview.InterviewKitID == nil {
-		return fail(t.refusal("scorecard_needs_fields",
+		return fail(t.refusal("scorecard_form_unavailable",
 			fmt.Sprintf("Interview '%d' has no interview kit, so there is no scorecard form the CLI can reach", interviewID),
 			"Submit the scorecard in the browser from "+pages.Application(person, app)+"."))
 	}
@@ -175,7 +177,7 @@ func (c *ScorecardSubmitCmd) Run(cli *CLI) error {
 	}
 	switch {
 	case sc == nil && !accepted:
-		return fail(t.postFailed(cli, postErr))
+		return fail(t.postFailed(req.Path, postErr))
 	case sc == nil:
 		return fail(t.outcomeUnknown(req.Path, "The scorecard POST was answered 2xx but no scorecard of yours is on the interview"))
 	case sc.CandidateRatingID == nil || *sc.CandidateRatingID != ratingID:
@@ -355,20 +357,19 @@ func classifySubmitPost(t submitTarget, endpoint, formURL string, raw json.RawMe
 }
 
 // postFailed is the error of a POST that failed with no scorecard on the
-// interview afterward. The code is the POST's own. Unless the answer proves
-// the form rejected the request (a 4xx, a 403, status error), the hint is
-// replaced: the generic ones say to rerun, and a create that may still be
-// committing must be checked first.
-func (t submitTarget) postFailed(cli *CLI, postErr error) error {
+// interview afterward. An answer that proves the form rejected the request
+// keeps its own code: a 4xx (a 429 never arrives as an HTTPError), a 403,
+// or scorecard_rejected. Anything else (a 5xx, throttling, a Cloudflare
+// challenge, a transport error) is write_outcome_unknown: the outcome read
+// ran at once, and a create that lands late would be doubled by a rerun.
+func (t submitTarget) postFailed(endpoint string, postErr error) error {
 	var oe *output.Error
 	var fe *api.ForbiddenError
 	var he *api.HTTPError
 	if errors.As(postErr, &oe) || errors.As(postErr, &fe) || (errors.As(postErr, &he) && he.Status >= 400 && he.Status < 500) {
 		return postErr
 	}
-	oErr := cli.ClassifyError(postErr)
-	oErr.Hint = fmt.Sprintf("The POST was sent once and no scorecard of yours is on the interview. Run 'greenhouse application scorecards %d' again before resubmitting: the POST is a create, and one that landed late would be doubled.", t.app)
-	return oErr
+	return t.outcomeUnknown(endpoint, "The scorecard POST was sent once and failed without proving the form rejected it, and no scorecard of yours is on the interview yet: "+postErr.Error())
 }
 
 func (t submitTarget) interviewNotFound() *output.Error {

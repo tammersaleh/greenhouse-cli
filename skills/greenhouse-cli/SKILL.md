@@ -137,9 +137,10 @@ The command refuses before writing anything (exit 1, nothing changed):
 - `not_interviewer`: Tammer is not an interviewer on it.
 - `scorecard_exists`: he already submitted one. Read it with `application
   scorecards`. There is no edit command.
+- `scorecard_form_unavailable`: the interview has no kit, so there is no
+  form to submit. Hand Tammer the candidate link in the hint.
 - `scorecard_needs_fields`: the form has questions to answer or an
-  attribute that requires a note, or the interview has no kit. Hand Tammer
-  the link in the hint.
+  attribute that requires a note. Hand Tammer the link in the hint.
 - `scorecard_draft_exists`: the form already holds an autosaved draft or a
   value, probably his own half-finished scorecard. Hand him the link in the
   hint. Never try to work around it.
@@ -149,14 +150,15 @@ The command refuses before writing anything (exit 1, nothing changed):
 created nothing. Hand Tammer the link in the hint.
 
 `write_outcome_unknown` (exit 1) means the POST was sent and the result
-could not be established. The POST is a create and is never retried, so
-never rerun the command after it. Run `greenhouse application scorecards
+could not be established. That includes a gateway error, throttling, or a
+dropped connection on the POST with no scorecard found right afterward: it
+may still land. The POST is a create and is never retried, so never rerun
+the command after it. Run `greenhouse application scorecards
 <app>`, look for a row with `is_mine: true` on that interview, and tell
 Tammer what is there. Rerun only when he says so.
 
-The same holds for any other error whose hint names `application
-scorecards` (`http_error`, `rate_limited`, `network_error` after the POST
-was sent): check first, never rerun blind.
+An `http_error` (a 4xx) or `forbidden` from the submit means Greenhouse
+refused the request and created nothing. Report it. Do not retry.
 
 On success the row's `rating`, `notes`, and `submitted_at` are what the
 server stored. Confirm with `application scorecards`.

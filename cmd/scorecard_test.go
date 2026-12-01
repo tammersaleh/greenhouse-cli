@@ -394,7 +394,7 @@ func TestScorecardSubmitRefusals(t *testing.T) {
 		hint       string
 	}{
 		{"unknown interview", []string{"--interview", "4999"}, blank, open, "interview_not_found", "greenhouse application interviews 2001"},
-		{"interview without a kit", []string{"--interview", "4002"}, blank, open, "scorecard_needs_fields", "/people/1001?application_id=2001"},
+		{"interview without a kit", []string{"--interview", "4002"}, blank, open, "scorecard_form_unavailable", "/people/1001?application_id=2001"},
 		{"not an interviewer", nil, blank, first(submitInterviews("")), "not_interviewer", "greenhouse application interviews 2001"},
 		{"scorecard already submitted", nil, blank, first(submitInterviews(`{"id":8001}`)), "scorecard_exists", "greenhouse application scorecards 2001"},
 		// The page of an existing scorecard would also read as a draft. The
@@ -500,16 +500,16 @@ func TestScorecardSubmitPostFailures(t *testing.T) {
 		code       string // "" for a success row
 		hint       string
 	}{
-		// Failed POST, no scorecard afterward: the POST's own error.
-		// An answer that does not prove the form rejected the request keeps its
-		// code, but the hint must send the caller to check, never to rerun.
-		{"503 and nothing landed", statusResp(503), notLanded, nil, output.ExitGeneral, "http_error", "greenhouse application scorecards 2001"},
-		{"429 and nothing landed", statusResp(429), notLanded, nil, output.ExitRateLimit, "rate_limited", "greenhouse application scorecards 2001"},
-		{"cloudflare challenge and nothing landed", challengeResp, notLanded, nil, output.ExitRateLimit, "rate_limited", "greenhouse application scorecards 2001"},
-		{"retry later body and nothing landed", retryLaterResp, notLanded, nil, output.ExitRateLimit, "rate_limited", "greenhouse application scorecards 2001"},
-		{"dropped connection and nothing landed", dropConnection, notLanded, nil, output.ExitNetwork, "network_error", "greenhouse application scorecards 2001"},
+		// An answer that does not prove the form rejected the request, with no
+		// scorecard right afterward, is unknown: a create may still be landing.
+		{"503 and nothing landed", statusResp(503), notLanded, nil, output.ExitGeneral, "write_outcome_unknown", "greenhouse application scorecards 2001"},
+		{"429 and nothing landed", statusResp(429), notLanded, nil, output.ExitGeneral, "write_outcome_unknown", "greenhouse application scorecards 2001"},
+		{"cloudflare challenge and nothing landed", challengeResp, notLanded, nil, output.ExitGeneral, "write_outcome_unknown", "greenhouse application scorecards 2001"},
+		{"retry later body and nothing landed", retryLaterResp, notLanded, nil, output.ExitGeneral, "write_outcome_unknown", "greenhouse application scorecards 2001"},
+		{"dropped connection and nothing landed", dropConnection, notLanded, nil, output.ExitGeneral, "write_outcome_unknown", "greenhouse application scorecards 2001"},
 		{"dropped connection but it landed", dropConnection, landed, jsonResp(200, submitStored(3, submitNotes)), 0, "", ""},
 		{"cloudflare challenge but it landed", challengeResp, landed, jsonResp(200, submitStored(3, submitNotes)), 0, "", ""},
+		// A definitive rejection with no scorecard afterward: the POST's own error.
 		{"422 and nothing landed", jsonResp(422, `{"error":"`+submitNotes[:20]+` is invalid"}`), notLanded, nil, output.ExitGeneral, "http_error", ""},
 		{"404 and nothing landed", statusResp(404), notLanded, nil, output.ExitGeneral, "http_error", ""},
 		{"403 and nothing landed", statusResp(403), notLanded, nil, output.ExitGeneral, "forbidden", ""},
@@ -558,6 +558,10 @@ func TestScorecardSubmitPostFailures(t *testing.T) {
 			}
 			if !strings.Contains(oErr.Hint, tt.hint) {
 				t.Errorf("hint %q should mention %q", oErr.Hint, tt.hint)
+			}
+			// A definitive rejection is not dressed up as an open outcome.
+			if tt.code != "write_outcome_unknown" && strings.Contains(oErr.Hint, "application scorecards") {
+				t.Errorf("a definitive %s carries the check hint: %q", tt.code, oErr.Hint)
 			}
 			// No hint on a sent create may tell the caller to simply rerun.
 			if strings.Contains(strings.ToLower(oErr.Hint), "and rerun") {
