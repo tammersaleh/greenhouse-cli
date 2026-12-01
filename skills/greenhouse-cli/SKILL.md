@@ -1,6 +1,6 @@
 ---
 name: greenhouse-cli
-description: "Read Tammer's Greenhouse hiring pipeline: his reqs, candidates per stage, the HM review queue, and per-application detail (contact, stages, scorecards, interviews, activity, attached documents with download), leave his quick review rating on an application, and mint job post tracking links. Load this BEFORE running any `greenhouse` command - the CLI has its own grammar (`greenhouse job pipeline <job>`, `greenhouse candidate list --job <id>`), not Greenhouse URL paths. Reach for it on any question about who is in a req, what stage they are in, what is waiting on Tammer, or what happened with a candidate."
+description: "Read Tammer's Greenhouse hiring pipeline: his reqs, candidates per stage, the HM review queue, and per-application detail (contact, stages, scorecards, interviews, activity, attached documents with download), leave his quick review rating on an application, submit his interview scorecard, and mint job post tracking links. Load this BEFORE running any `greenhouse` command - the CLI has its own grammar (`greenhouse job pipeline <job>`, `greenhouse candidate list --job <id>`), not Greenhouse URL paths. Reach for it on any question about who is in a req, what stage they are in, what is waiting on Tammer, or what happened with a candidate."
 argument-hint: ""
 allowed-tools:
   - Bash(greenhouse *)
@@ -11,9 +11,10 @@ allowed-tools:
 CLI over Greenhouse's internal web-app API, authenticated with Tammer's
 Chrome session, so it sees exactly what his login sees. Every command is
 read-only except `review feedback`, which leaves a quick rating with
-optional notes on one application, and `tracking-link create`, which mints
-a job post tracking link. Nothing else writes: no advancing, rejecting,
-skipping, notes, tags, or following.
+optional notes on one application, `scorecard submit`, which submits his
+scorecard for one interview, and `tracking-link create`, which mints a job
+post tracking link. Nothing else writes: no advancing, rejecting, skipping,
+notes, tags, or following.
 
 ## Auth
 
@@ -68,6 +69,7 @@ Job `4563558006` and `<app>` are placeholders; ids come from `job list`,
 | Interviews, scheduled or not | `greenhouse application interviews <app>...` | `input`, `application_id`, `stage`, `stage_id`, `interview_stage_id`, `interview`, `interview_id`, `interview_step_id`, `status`, `scheduled_at`, `ends_at`, `location`, `video_provider`, `interviewers` (`[{name, user_id, needs_scorecard, scorecard_id, scorecard_submitted}]`), `scorecard_submitted`, `take_home_test`, `scorecard_only`, `priority`, `interview_kit_id`, `scorecard_url` |
 | Submitted scorecards | `greenhouse application scorecards <app>...` | `input`, `application_id`, `scorecard_id`, `interview`, `interviewer`, `interviewer_id`, `is_mine`, `submitted_at`, `overall_recommendation`, `edited`, `body`, `body_text`, `attributes`, `questions` |
 | Leave a review rating (writes) | `greenhouse review feedback <app> --rating strong_no\|no\|yes\|strong_yes [--notes TEXT]` | `input`, `application_id`, `person_id`, `scorecard_id`, `rating`, `notes`, `submitted_at` |
+| Submit an interview scorecard (writes) | `greenhouse scorecard submit <app> --interview <interview_id> --rating strong_no\|no\|mixed\|yes\|strong_yes --notes-file PATH\|-` | `input`, `application_id`, `person_id`, `interview_id`, `scorecard_id`, `rating`, `notes`, `submitted_at` |
 | Tracking link sources for a job post | `greenhouse tracking-link sources <post>` | `input`, `job_post_id`, `source_id`, `name`, `group` |
 | Mint a tracking link (writes) | `greenhouse tracking-link create <post> --source <source_id> [--credit <user_id>\|me]` | `input`, `job_post_id`, `source_id`, `source`, `credited_user_id`, `token`, `url` |
 | Attached files, optionally downloaded | `greenhouse application documents <app>... [--type resume\|cover_letter\|other] [--out DIR]` | `input`, `application_id`, `document_id`, `type`, `extension`, `display_name`, `file_name`, `visibility`, `virus_status`, `stage_name`, `from_profile`, plus `path` and `bytes` with `--out` |
@@ -85,8 +87,8 @@ Never assemble a Greenhouse link yourself: the host is tenant-specific
 ## Writing: `review feedback`
 
 `greenhouse review feedback <app> --rating yes [--notes "..."]` is one of
-the two commands that change Greenhouse (the other is `tracking-link
-create`). It submits the review page's "Leave
+the three commands that change Greenhouse (the others are `scorecard
+submit` and `tracking-link create`). It submits the review page's "Leave
 feedback" quick rating on one application. It does not advance, reject, or
 skip the application, and it cannot be batched. Only run it when Tammer has
 said which application to rate and how; never infer a rating from a
@@ -104,6 +106,56 @@ adding one. `write_outcome_unknown` (exit 1) means the POST failed after
 retries and the result is not known: run `greenhouse application scorecards
 <app>` and look for the quick-feedback scorecard before resubmitting.
 `notes` in the row is what the server stored, not what was sent.
+
+## Writing: `scorecard submit`
+
+`greenhouse scorecard submit <app> --interview <interview_id> --rating yes
+--notes-file notes.txt` submits Tammer's scorecard for one interview: the
+overall rating and the notes. It is the form behind `scorecard_url`. It
+does not edit a submitted scorecard, rate attributes, or answer scorecard
+questions, and it cannot be batched.
+
+Only run it when Tammer has given both the rating and the notes for that
+interview. Never infer a rating from the notes, a transcript, or another
+scorecard, and never write the notes yourself and submit them unreviewed.
+If either is missing, ask.
+
+1. `greenhouse application interviews <app>` for the `interview_id`: the
+   row whose `interviewers[]` entry for Tammer has `needs_scorecard: true`
+   and `scorecard_submitted: false`.
+2. Write the notes to a file (or pipe them with `--notes-file -`). Plain
+   text, sent verbatim.
+3. Run the command once.
+
+`--rating` is `strong_no`, `no`, `mixed`, `yes`, or `strong_yes`. `mixed`
+is the UI's "Mixed". `neutral` and `definitely_not` are input aliases of
+`mixed` and `strong_no`.
+
+The command refuses before writing anything (exit 1, nothing changed):
+
+- `interview_not_found`: no such `interview_id` on the application.
+- `not_interviewer`: Tammer is not an interviewer on it.
+- `scorecard_exists`: he already submitted one. Read it with `application
+  scorecards`. There is no edit command.
+- `scorecard_needs_fields`: the form has questions to answer or an
+  attribute that requires a note, or the interview has no kit. Hand Tammer
+  the link in the hint.
+- `scorecard_draft_exists`: the form already holds an autosaved draft or a
+  value, probably his own half-finished scorecard. Hand him the link in the
+  hint. Never try to work around it.
+- `parse_error`: the form is not the shape the CLI knows. Stop and report.
+
+`scorecard_rejected` means Greenhouse answered the submit with an error and
+created nothing. Hand Tammer the link in the hint.
+
+`write_outcome_unknown` (exit 1) means the POST was sent and the result
+could not be established. The POST is a create and is never retried, so
+never rerun the command after it. Run `greenhouse application scorecards
+<app>`, look for a row with `is_mine: true` on that interview, and tell
+Tammer what is there. Rerun only when he says so.
+
+On success the row's `rating`, `notes`, and `submitted_at` are what the
+server stored. Confirm with `application scorecards`.
 
 ## Writing: `tracking-link create`
 

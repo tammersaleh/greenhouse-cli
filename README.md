@@ -1,6 +1,6 @@
 # greenhouse-cli
 
-CLI for Greenhouse Recruiting, built for agents and automation. Pulls what your own Greenhouse login can see as JSONL: jobs, pipeline counts per stage, candidates per stage, the review queue, application detail, scorecards, interviews, activity. Read-only except for `review feedback`, which leaves a quick rating on an application in review.
+CLI for Greenhouse Recruiting, built for agents and automation. Pulls what your own Greenhouse login can see as JSONL: jobs, pipeline counts per stage, candidates per stage, the review queue, application detail, scorecards, interviews, activity. Read-only except for three commands: `review feedback` leaves a quick rating on an application in review, `scorecard submit` submits your scorecard for an interview, and `tracking-link create` mints a job post tracking link.
 
 Greenhouse's public API cannot scope a credential to one hiring manager. The CLI speaks the web app's internal endpoints using your browser session cookie instead. Private repository.
 
@@ -89,9 +89,30 @@ greenhouse review feedback 54368141006 --rating yes
 greenhouse review feedback 54368141006 --rating strong_yes --notes "Strong systems background."
 ```
 
-One of the two commands that write (the other is `tracking-link create`). It leaves the review page's quick rating (`strong_no`, `no`, `yes`, `strong_yes`; `definitely_not` is accepted as an alias of `strong_no`) with optional notes on one application, the same as the "Leave feedback" button. It does not advance, reject, or skip. The application must be in a reviewable stage; otherwise the command exits 1 with `not_reviewable`. The row carries `scorecard_id`, `rating`, `notes`, and `submitted_at` as the server stored them; `rating` uses the same names as `overall_recommendation` on `application scorecards`. Submitting again updates the same scorecard.
+One of the three commands that write (the others are `scorecard submit` and `tracking-link create`). It leaves the review page's quick rating (`strong_no`, `no`, `yes`, `strong_yes`; `definitely_not` is accepted as an alias of `strong_no`) with optional notes on one application, the same as the "Leave feedback" button. It does not advance, reject, or skip. The application must be in a reviewable stage; otherwise the command exits 1 with `not_reviewable`. The row carries `scorecard_id`, `rating`, `notes`, and `submitted_at` as the server stored them; `rating` uses the same names as `overall_recommendation` on `application scorecards`. Submitting again updates the same scorecard.
 
 If the POST fails in a way that leaves the result open (a gateway error after retries, a lost connection), the command exits 1 with `write_outcome_unknown`; check `greenhouse application scorecards <app>` before resubmitting.
+
+### Submitting a scorecard
+
+```bash
+greenhouse application interviews 54368141006                  # find the interview_id you owe a scorecard on
+greenhouse scorecard submit 54368141006 --interview 55176590006 --rating yes --notes-file notes.txt
+pbpaste | greenhouse scorecard submit 54368141006 --interview 55176590006 --rating mixed --notes-file -
+```
+
+Submits your scorecard for one interview: an overall rating (`strong_no`, `no`, `mixed`, `yes`, `strong_yes`) and the notes from a file or stdin. `neutral` is accepted as an alias of `mixed` and `definitely_not` of `strong_no`. It does not edit a submitted scorecard, rate attributes, or answer scorecard questions. The row carries `interview_id`, `scorecard_id`, `rating`, `notes`, and `submitted_at` as the server stored them.
+
+The command refuses before writing when it cannot do the whole job:
+
+- `interview_not_found` and `not_interviewer` mean the interview id is wrong or you are not on it.
+- `scorecard_exists` means you already submitted one.
+- `scorecard_needs_fields` means the form has questions to answer or an attribute that requires a note, or the interview has no kit.
+- `scorecard_draft_exists` means the form already holds an autosaved draft or a value.
+
+For the last two the hint carries the form's link to finish in the browser.
+
+The POST is sent once and never retried, because a replay could create a second scorecard. If the result cannot be established the command exits 1 with `write_outcome_unknown`. Check `greenhouse application scorecards <app>` before running it again.
 
 ### Tracking links
 
@@ -101,7 +122,7 @@ greenhouse tracking-link create 4712768006 --source 4000008006                # 
 greenhouse tracking-link create 4712768006 --source 4000008006 --credit me    # credit the session user
 ```
 
-`sources` lists one row per option of the "Get a Tracking Link" modal for a job post (`source_id`, `name`, `group`); names repeat across groups, so pass the id. `create` is the second command that writes: it POSTs the modal's form and prints `source`, `credited_user_id` (null for nobody), `token`, and `url`, the `https://grnh.se/<token>` short link Greenhouse returned. `--credit` takes a numeric user id or `me`; `me` needs a stored session (`identity_unavailable` under `GREENHOUSE_COOKIE`). An unknown job post is `job_post_not_found`, a source the modal does not offer is `source_not_found`.
+`sources` lists one row per option of the "Get a Tracking Link" modal for a job post (`source_id`, `name`, `group`); names repeat across groups, so pass the id. `create` also writes: it POSTs the modal's form and prints `source`, `credited_user_id` (null for nobody), `token`, and `url`, the `https://grnh.se/<token>` short link Greenhouse returned. `--credit` takes a numeric user id or `me`; `me` needs a stored session (`identity_unavailable` under `GREENHOUSE_COOKIE`). An unknown job post is `job_post_not_found`, a source the modal does not offer is `source_not_found`.
 
 There is no list: Greenhouse Recruiting has no page or endpoint that lists existing tracking links. The create endpoint is idempotent per post, source, and credited user, so rerunning `create` with the same arguments returns the existing link, which is also the recovery for `write_outcome_unknown`.
 
