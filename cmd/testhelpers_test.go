@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/alecthomas/kong"
 	"github.com/tammersaleh/greenhouse-cli/v2/internal/auth"
@@ -29,6 +30,9 @@ const (
 	testUserName        = "Alice Adams"
 	testUserEmail       = "alice@example.com"
 )
+
+// testNow is the clock every run sees.
+var testNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
 
 // seenRequest is what the fake server saw.
 type seenRequest struct {
@@ -221,6 +225,7 @@ func run(t *testing.T, f *fakeGreenhouse, stdin string, argv ...string) ([]map[s
 	cli.SetOutput(&out, &errw)
 	cli.SetInput(strings.NewReader(stdin))
 	cli.SetRetry(3, 0)
+	cli.SetNow(func() time.Time { return testNow })
 	if f.srv.TLS != nil {
 		tr := f.srv.Client().Transport
 		cli.SetHTTPClients(&http.Client{Transport: tr}, &http.Client{Transport: tr})

@@ -215,6 +215,9 @@ type Scorecard struct {
 	Edited                bool   `json:"edited"`
 	CandidateAttributes   []any  `json:"candidate_attributes"`
 	ScorecardQuestions    []any  `json:"scorecard_questions"`
+	// CandidateRatingID is read only by scorecard submit, to verify what
+	// landed. Rows report overall_recommendation.
+	CandidateRatingID *int `json:"candidate_rating_id"`
 }
 
 // VideoProvider is the object video_conferencing_provider carries since

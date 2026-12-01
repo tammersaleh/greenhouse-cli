@@ -34,12 +34,14 @@ type CLI struct {
 	retryBaseDelay  time.Duration
 	httpClient      *http.Client
 	downloadClient  *http.Client
+	now             func() time.Time
 
 	Auth         AuthCmd         `cmd:"" help:"Manage the Greenhouse session."`
 	Job          JobCmd          `cmd:"" help:"Jobs: list, pipeline counts, task counts."`
 	Candidate    CandidateCmd    `cmd:"" help:"Candidates: list a job's candidate table."`
 	Review       ReviewCmd       `cmd:"" help:"Review queues: applications awaiting review."`
 	Application  ApplicationCmd  `cmd:"" help:"Applications: detail, scorecards, stages, interviews, activity, documents."`
+	Scorecard    ScorecardCmd    `cmd:"" help:"Interview scorecards: submit."`
 	TrackingLink TrackingLinkCmd `cmd:"" name:"tracking-link" help:"Job post tracking links: sources, create."`
 	Version      VersionCmd      `cmd:"" help:"Show version."`
 }
@@ -100,6 +102,9 @@ func (c *CLI) SetHTTPClients(session, download *http.Client) {
 func (c *CLI) SetRetry(attempts int, baseDelay time.Duration) {
 	c.retryAttempts, c.retryBaseDelay = attempts, baseDelay
 }
+
+// SetNow overrides the clock for tests.
+func (c *CLI) SetNow(now func() time.Time) { c.now = now }
 
 // ParsedFields splits --fields.
 func (c *CLI) ParsedFields() []string {
