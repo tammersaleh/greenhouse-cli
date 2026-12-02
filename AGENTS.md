@@ -215,7 +215,7 @@ go env -w GOPRIVATE=github.com/tammersaleh/greenhouse-cli   # once
 go install github.com/tammersaleh/greenhouse-cli/v2/cmd/greenhouse@latest
 ```
 
-No Homebrew formula or cask: a private repo cannot be fetched from the public tap (see lattice-cli's CLAUDE.md for the failed attempt). `.goreleaser.yml` keeps building tarballs for the GitHub Release but has no `homebrew_casks` block. Never add one.
+No Homebrew formula or cask: a private repo cannot be fetched from the public tap (see lattice-cli's AGENTS.md for the failed attempt). `.goreleaser.yml` keeps building tarballs for the GitHub Release but has no `homebrew_casks` block. Never add one.
 
 The module path carries `/v2` since 2.0.1: Go refuses `go install ...@v2.0.0` for a module whose path lacks the major suffix ("module path must match major version"), so the 2.0.0 tag is not installable and 2.0.1 renamed the module. A future `feat!:` that cuts 3.0.0 needs the same rename to `/v3` in the same commit (go.mod, every import, the goreleaser ldflag, README, this file, and the Brewfile entry), or the release ships uninstallable.
 
