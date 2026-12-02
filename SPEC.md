@@ -83,7 +83,7 @@ Auth is one cookie, `_session_id` on `app6.greenhouse.io` (HttpOnly, server-side
 
 Two kinds of endpoint, both `GET` with the cookie:
 
-1. JSON endpoints. Sent with `Accept: application/json, text/javascript, */*; q=0.01` and `X-Requested-With: XMLHttpRequest`. `.json` suffixes and `format=json` are not honored; the exact paths in CLAUDE.md are used.
+1. JSON endpoints. Sent with `Accept: application/json, text/javascript, */*; q=0.01` and `X-Requested-With: XMLHttpRequest`. `.json` suffixes and `format=json` are not honored; the exact paths in AGENTS.md are used.
 2. HTML pages. Some data only exists server-rendered: react-rails components as `<div data-react-class="X" data-react-props="{json}">`, and the candidate list as a plain table. The HTML tokenizer decodes attribute entities once; nothing is unescaped a second time.
 
 Write commands `POST` JSON to the web app's own endpoints with the same cookie, the JSON `Accept`, `X-Requested-With: XMLHttpRequest`, `Content-Type: application/json`, and `X-CSRF-Token`. The token is read once per client from `<meta name="csrf-token">` on `GET /dashboard` (HTML); a dashboard without the meta is `parse_error`. Neither the token nor a request body ever appears in `--trace` output.

@@ -28,4 +28,4 @@ release:
 
 # No homebrew_casks block, by decision: this repo is private, so a cask with
 # prebuilt assets cannot be downloaded from the public tap. Distribution is a
-# source-build formula bumped by the release workflow. See CLAUDE.md.
+# source-build formula bumped by the release workflow. See AGENTS.md.
